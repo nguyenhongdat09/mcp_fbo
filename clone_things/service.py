@@ -143,7 +143,7 @@ def clone_things(
     schema: str = "dbo",
     db_type: str = "app",
     max_objects: int = 50,
-    open_file: bool = True,
+    open_file: bool | None = None,
     exclude_like: list[str] | None = None,
     mode_get: str = "proc",
     mode_recursion: str | int = "0",
@@ -182,7 +182,7 @@ def clone_things(
         schema: Schema mặc định (default: "dbo")
         db_type: Ưu tiên lookup — "app" (app→sys) hoặc "sys" (sys→app). Mặc định luôn quét cả hai DB.
         max_objects: Giới hạn số object xử lý (default: 50)
-        open_file: Mở file trên editor sau khi ghi (default: True)
+        open_file: Mở file trên editor sau khi ghi. None (default) = theo config clone_things.open_file (mặc định false); tool MCP truyền explicit. File mở vào cửa sổ đang có (reuse-window), không tạo cửa sổ mới.
         exclude_like: Regex bổ sung loại trừ khỏi dependency con
         mode_get: Lọc loại object khi seed từ XML trong type=1 (default: "proc")
         mode_recursion: Đệ quy dependency trong type=1 ("0" hoặc "1", default: "0")
@@ -212,8 +212,8 @@ def clone_things(
     clone_cfg = config.get("clone_things") or {}
     if max_objects == 50 and "max_objects" in clone_cfg:
         max_objects = int(clone_cfg["max_objects"])
-    if open_file is True and "open_file" in clone_cfg:
-        open_file = bool(clone_cfg["open_file"])
+    if open_file is None:
+        open_file = bool(clone_cfg.get("open_file", False))
     cfg_execute_clone = bool(clone_cfg.get("execute_clone", clone_cfg.get("Execute_clone", False)))
     execute_clone_effective = execute_clone if execute_clone is not None else cfg_execute_clone
     open_editor_cmd = clone_cfg.get("open_editor_cmd", "auto")
@@ -499,20 +499,22 @@ def clone_things(
                     "warnings": [],
                 }
 
-    # Sticky context visibility — nuôi context theo project đang thao tác
-    # (target thắng vì feed sau) + cảnh báo khi sticky vừa đổi project.
+    # Sticky context — chỉ nuôi theo project_target (project đang thao tác).
+    # project_source chỉ detect để echo, KHÔNG được đổi sticky context của
+    # các call sau (clone từ project khác không được lái session).
     from xml_fbograph.utils.any_path import project_switch_message, resolve_any_path
 
     ctx_root: str | None = None
     ctx_switched_from: str | None = None
-    for _ctx_path in (project_source, project_target):
-        if not _ctx_path or not str(_ctx_path).strip():
-            continue
-        _ctx_res = resolve_any_path(str(_ctx_path))
-        if _ctx_res.ok and _ctx_res.project_root:
-            if _ctx_res.switched_from and ctx_switched_from is None:
-                ctx_switched_from = _ctx_res.switched_from
-            ctx_root = _ctx_res.project_root
+    if project_source and str(project_source).strip():
+        _src_res = resolve_any_path(str(project_source), feed_sticky=False)
+        if _src_res.ok and _src_res.project_root:
+            ctx_root = _src_res.project_root
+    if project_target and str(project_target).strip():
+        _tgt_res = resolve_any_path(str(project_target))
+        if _tgt_res.ok and _tgt_res.project_root:
+            ctx_switched_from = _tgt_res.switched_from
+            ctx_root = _tgt_res.project_root
     _switch_msg = project_switch_message(ctx_switched_from, ctx_root)
     if _switch_msg:
         warnings.append(_switch_msg)

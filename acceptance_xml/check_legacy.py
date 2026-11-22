@@ -308,25 +308,6 @@ def check_structure_rules(content: str, diagnostics: list, line_count: int, incl
             )
         )
 
-    # ---- categoryIndex phải khớp <category index="N"> ----
-    cat_blocks = re.findall(r"<categories>[\s\S]*?</categories>", content, re.IGNORECASE)
-    has_unresolved_cat = any(_ENTITY_LEFT_RE.search(b) for b in cat_blocks)
-    cat_indexes = {
-        m.group(1)
-        for m in re.finditer(r'<category\b[^>]*?\bindex\s*=\s*"(-?\d+)"', content, re.IGNORECASE)
-    }
-    if not has_unresolved_cat:
-        for f in fields:
-            ci = re.search(r'\bcategoryIndex\s*=\s*"(-?\d+)"', f["tag"], re.IGNORECASE)
-            if ci and ci.group(1) not in cat_indexes:
-                diagnostics.append(
-                    _set_diag(
-                        line_at(f["index"]),
-                        f'Field "{f["name"]}" categoryIndex="{ci.group(1)}" không khớp <category index> nào trong view',
-                        line_count,
-                    )
-                )
-
     if not include_view_rules:
         return
 
@@ -412,9 +393,8 @@ def check_structure_rules(content: str, diagnostics: list, line_count: int, incl
                 )
 
 
-def check_grid_rules(content: str, raw_content: str, diagnostics: list, line_count: int) -> None:
+def check_grid_rules(content: str, diagnostics: list, line_count: int) -> None:
     line_at = _make_line_index(content)
-    line_at_raw = _make_line_index(raw_content)
 
     check_structure_rules(content, diagnostics, line_count, include_view_rules=False)
 
@@ -424,67 +404,6 @@ def check_grid_rules(content: str, raw_content: str, diagnostics: list, line_cou
         line_count,
         diagnostics,
     )
-
-    has_allow_filter = False
-    for f in fields:
-        af = re.search(r'\ballowFilter\s*=\s*"([^"]*)"', f["tag"], re.IGNORECASE)
-        if not af:
-            continue
-        v = af.group(1).strip().lower()
-        if v in ("", "false", "0"):
-            continue
-        has_allow_filter = True
-        qm = re.search(r"<query\b[^>]*>([\s\S]*?)</query>", f["block"])
-        if not qm or qm.group(1).strip() == "":
-            diagnostics.append(
-                _set_diag(
-                    line_at(f["index"]),
-                    f'Field "{f["name"]}" bật allowFilter nhưng thiếu <query>&InsertCommandFilter;</query>',
-                    line_count,
-                )
-            )
-        if f["name"] == "tag" or re.search(r'\bhidden\s*=\s*"true"', f["tag"], re.IGNORECASE):
-            diagnostics.append(
-                _set_diag(
-                    line_at(f["index"]),
-                    f'Field "{f["name"]}" là cột tag/hidden — không nên gắn allowFilter',
-                    line_count,
-                    SEV_WARNING,
-                )
-            )
-
-    if has_allow_filter:
-        dq = re.search(
-            r'<query\b[^>]*?\bevent\s*=\s*"Declare"[^>]*>[\s\S]*?</query>', raw_content, re.IGNORECASE
-        )
-        if not dq:
-            diagnostics.append(
-                _set_diag(
-                    1,
-                    'Grid dùng allowFilter nhưng thiếu <query event="Declare">&DeclareCommandFilter;</query> (tạo #filter)',
-                    line_count,
-                )
-            )
-        elif not re.search(r"DeclareCommandFilter", dq.group(0), re.IGNORECASE):
-            diagnostics.append(
-                _set_diag(
-                    line_at_raw(dq.start()),
-                    '<query event="Declare"> không gọi &DeclareCommandFilter; — dòng lọc sẽ không hoạt động',
-                    line_count,
-                    SEV_WARNING,
-                )
-            )
-        m = re.search(r"<!DOCTYPE[\s\S]*?\]>", raw_content, re.IGNORECASE)
-        doctype = m.group(0) if m else ""
-        if not re.search(r"Filter\.\w*ent", doctype, re.IGNORECASE):
-            diagnostics.append(
-                _set_diag(
-                    1,
-                    "Grid dùng allowFilter nhưng DOCTYPE chưa include Filter.ent (entity &GridVoucherAllowFilter;)",
-                    line_count,
-                    SEV_WARNING,
-                )
-            )
 
 
 # ---------------------------------------------------------------------------
@@ -552,7 +471,7 @@ def check_legacy(file_path: str, content: str, entity_contents: Dict[str, str]) 
     diagnostics: List[dict] = []
 
     if kind == "grid":
-        check_grid_rules(expanded, content, diagnostics, line_count)
+        check_grid_rules(expanded, diagnostics, line_count)
     else:
         field_item = get_field_on_view(expanded)
         fields_declare = get_field_on_fields(expanded)
@@ -574,5 +493,10 @@ def check_legacy(file_path: str, content: str, entity_contents: Dict[str, str]) 
             field_not_on_view=True,
         )
         check_structure_rules(expanded, diagnostics, line_count, include_view_rules=True)
+        from .check_category import check_category_index
+        from .check_view_width import check_view_dir_width
+
+        diagnostics += check_category_index(expanded)
+        diagnostics += check_view_dir_width(expanded)
 
     return diagnostics

@@ -253,11 +253,13 @@ def _export_sql_objects(
     open_editor_cmd: str,
     config: dict[str, Any],
     warnings: list[str],
-) -> tuple[str | None, list[dict[str, Any]], list[str], list[str]]:
+) -> tuple[str | None, list[dict[str, Any]], list[str], list[str], dict[str, Any]]:
     """Export ALTER từng proc ra 1 file .sql temp. Returns
-    (out_file, pasted, unresolved, encrypted)."""
+    (out_file, pasted, unresolved, encrypted, open_info)."""
     import clone_things.service as svc
     from .db_ops import DB_LOOKUP_ORDER
+
+    open_info: dict[str, Any] = {"opened": False, "open_reason": None}
 
     pasted: list[dict[str, Any]] = []
     unresolved: list[str] = []
@@ -271,7 +273,7 @@ def _export_sql_objects(
             "clone_things type=1 (object=<tên proc>)"
         )
         unresolved.extend(sql_names)
-        return None, pasted, unresolved, encrypted
+        return None, pasted, unresolved, encrypted, open_info
 
     out_file, ferr = resolve_output_file(
         "", dest_ctrl, config, project_source=project_source
@@ -282,7 +284,7 @@ def _export_sql_objects(
             "file bằng clone_things type=5 rồi type=1"
         )
         unresolved.extend(sql_names)
-        return None, pasted, unresolved, encrypted
+        return None, pasted, unresolved, encrypted, open_info
 
     app_db = (source_dbs.get("app") or {}).get("database") or ""
     sys_db = (source_dbs.get("sys") or {}).get("database") or ""
@@ -359,11 +361,15 @@ def _export_sql_objects(
             unresolved.append(full_name)
 
     if pasted and open_file:
-        opened, warn = open_file_for_user(out_file, open_editor_cmd, True)
-        if warn:
-            warnings.append(warn)
+        opened, open_reason = open_file_for_user(out_file, open_editor_cmd, True)
+        open_info["opened"] = bool(opened)
+        open_info["open_reason"] = open_reason
+        if open_reason and open_reason.startswith(("open_file_failed", "open_file_skipped")):
+            warnings.append(open_reason)
+    elif out_file:
+        open_info["open_reason"] = "open_file_disabled: open_file=false hoặc không có object nào export được"
 
-    return out_file, pasted, unresolved, encrypted
+    return out_file, pasted, unresolved, encrypted, open_info
 
 
 def run_type6_save_as(
@@ -509,7 +515,7 @@ def run_type6_save_as(
 
     # --- 3. SQL refs → export ALTER ra .sql temp ---
     sql_names = _collect_sql_refs(root_src_path, suite_files, warnings)
-    out_file, pasted, unresolved, encrypted = (
+    out_file, pasted, unresolved, encrypted, open_info = (
         _export_sql_objects(
             sql_names,
             project_source,
@@ -521,7 +527,7 @@ def run_type6_save_as(
             warnings,
         )
         if sql_names
-        else (None, [], [], [])
+        else (None, [], [], [], {"opened": False, "open_reason": None})
     )
     if not sql_names:
         warnings.append(
@@ -638,6 +644,8 @@ def run_type6_save_as(
         "sql_objects_unresolved": unresolved,
         "sql_objects_encrypted": encrypted,
         "path_to_pasted": out_file,
+        "opened": open_info.get("opened", False),
+        "open_reason": open_info.get("open_reason"),
         "page_entry": page_info,
         "page_entries": page_entries,
         "aggregation_entries": clone_res.get("aggregation_entries") or [],

@@ -78,21 +78,31 @@ Ví dụ: `project_source=...\VLOTUS\SP228\...\zcbkctnb.xml` → `vlotus_sp228.s
 ### 4.2. Thuật toán `open_file_for_user(path)`
 
 ```
-if config.open_file is false OR open_editor_cmd == "none":
-    return ok_skipped
+if open_file is false OR open_editor_cmd == "none":
+    return (False, "open_file_disabled: ...")
 
-cmd = config.open_editor_cmd  # auto|cursor|code|os
+cmd = config.open_editor_cmd  # auto|cursor|code|antigravity|os
 
-def resolve_editor_exe(kind):  # kind = cursor|code
+def resolve_editor_exe(kind):  # kind = cursor|code|antigravity
     # 1) which/PATH
     # 2) Windows default install paths nếu PATH thiếu:
     #    %LOCALAPPDATA%\Programs\cursor\resources\app\bin\cursor.cmd
     #    %LOCALAPPDATA%\Programs\Microsoft VS Code\bin\code.cmd
     ...
 
+def window_ws_for(editor, project_root):
+    # %APPDATA%\<Product>\Backups\*\workspaces.json → folders workspace
+    # các cửa sổ ĐANG mở; chọn folder là ancestor-or-equal của project_root
+    # (chuẩn hóa UNC/ổ map qua WNetGetUniversalNameW + case/slash trước khi so)
+
 def try_cli(exe, file_path):
     # NON-BLOCKING — cấm subprocess.run(..., check=True) block MCP
-    subprocess.Popen([exe, file_path], shell=False, ...)  # hoặc Popen với .cmd
+    ws = window_ws_for(editor, project_root)
+    if ws:
+        Popen([exe, ws, file_path])       # file vào đúng cửa sổ workspace
+    else:
+        Popen([exe, "--reuse-window", "--goto", file_path])  # cửa sổ active gần nhất
+    # CẤM Popen([exe, folder_không_có_cửa_sổ, file]) → VS Code bật cửa sổ mới
     return True  # spawned; lỗi FileNotFoundError → False
 
 if cmd == "cursor":
@@ -102,19 +112,19 @@ elif cmd == "code":
 elif cmd == "os":
     ok = False  # fall through to startfile
 elif cmd == "auto":
-    ok = try_cli(resolve_editor_exe("cursor"), path) or try_cli(resolve_editor_exe("code"), path)
+    ok = try_cli(...) or try_cli(...)  # theo is_antigravity_ide()
 else:
     ok = False
 
 if not ok:
     try:
         os.startfile(path)  # Windows — có thể mở SSMS nếu association .sql
-        ok = True
+        return (True, "opened via os.startfile")
     except Exception as e:
         warnings.append(f"open_file_failed: {e}")
-        return fail_soft
+        return (False, fail_reason)
 
-return ok
+return (ok, reason)  # reason nêu rõ mở vào cửa sổ nào
 ```
 
 ### 4.3. Lưu ý Windows / Cursor
@@ -127,8 +137,9 @@ return ok
 ### 4.4. Khi open fail
 
 - Clone + ghi file vẫn `success: true`.
-- `warnings` có `open_file_failed: ...`.
-- `meta.open_file_ok = false`.
+- `warnings` có `open_file_failed: ...` / `open_file_skipped: ...`.
+- `opened: false` + `open_reason` mô tả lý do (tắt bởi config/param, không mở được, hoặc đã mở vào cửa sổ nào).
+- `meta.open_file_ok = false` (type 0/1/2).
 - Agent có thể nhắc user mở thủ công `path_to_pasted`.
 
 ## 5. Encoding & newline

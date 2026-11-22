@@ -604,10 +604,11 @@ def execute_type1_flow(
 
     open_attempted = (parsed_mode_read == 0) and open_file and open_editor_cmd.lower() != "none"
     open_ok = False
+    open_reason: str | None = None
     if open_attempted and output_file:
-        open_ok, open_warn = svc.open_file_for_user(output_file, open_editor_cmd, open_file)
-        if open_warn:
-            warnings.append(open_warn)
+        open_ok, open_reason = svc.open_file_for_user(output_file, open_editor_cmd, open_file)
+        if open_reason and open_reason.startswith(("open_file_failed", "open_file_skipped")):
+            warnings.append(open_reason)
 
     elapsed_ms = int((time.perf_counter() - start_time) * 1000)
 
@@ -689,6 +690,8 @@ def execute_type1_flow(
         "project_source": str(Path(project_source).resolve()),
         "project_target": str(Path(project_target).resolve()) if project_target else "",
         "path_to_pasted": output_file if parsed_mode_read == 0 else None,
+        "opened": open_ok,
+        "open_reason": open_reason,
         "pasted": pasted if parsed_mode_read == 0 else [],
         "skipped_already_in_file": skipped_already_in_file if parsed_mode_read == 0 else [],
         "not_found_source": not_found_source,

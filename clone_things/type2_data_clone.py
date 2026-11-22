@@ -326,10 +326,11 @@ def execute_type2_data_clone(
 
     open_attempted = bool(open_file) and open_editor_cmd.lower() != "none"
     open_ok = False
+    open_reason: str | None = None
     if open_attempted and output_file:
-        open_ok, open_warn = svc.open_file_for_user(output_file, open_editor_cmd, open_file)
-        if open_warn:
-            warnings.append(open_warn)
+        open_ok, open_reason = svc.open_file_for_user(output_file, open_editor_cmd, open_file)
+        if open_reason and open_reason.startswith(("open_file_failed", "open_file_skipped")):
+            warnings.append(open_reason)
 
     elapsed_ms = int((time.perf_counter() - start_time) * 1000)
 
@@ -360,6 +361,8 @@ def execute_type2_data_clone(
         "identity_insert": any(c["is_identity"] for c in insert_cols),
         "project_source": str(project_source),
         "path_to_pasted": output_file,
+        "opened": open_ok,
+        "open_reason": open_reason,
         "line_start": line_start,
         "line_end": line_end,
         "warnings": warnings,

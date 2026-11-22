@@ -371,10 +371,11 @@ def execute_type0_flow(
     # 6. Open file for user visibility
     open_attempted = open_file and open_editor_cmd.lower() != "none"
     open_ok = False
+    open_reason: str | None = None
     if open_attempted:
-        open_ok, open_warn = svc.open_file_for_user(output_file, open_editor_cmd, open_file)
-        if open_warn:
-            warnings.append(open_warn)
+        open_ok, open_reason = svc.open_file_for_user(output_file, open_editor_cmd, open_file)
+        if open_reason and open_reason.startswith(("open_file_failed", "open_file_skipped")):
+            warnings.append(open_reason)
 
     elapsed_ms = int((time.perf_counter() - start_time) * 1000)
 
@@ -389,6 +390,8 @@ def execute_type0_flow(
         "project_source": str(Path(project_source).resolve()),
         "project_target": str(Path(project_target).resolve()),
         "path_to_pasted": output_file,
+        "opened": open_ok,
+        "open_reason": open_reason,
         "deployed": bool(execute_clone),
         "execute_clone": bool(execute_clone),
         "cloned": cloned,

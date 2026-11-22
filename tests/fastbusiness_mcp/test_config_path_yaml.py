@@ -150,3 +150,29 @@ def test_tc_cp_08_sql_temp_resolve_uses_merged_config(tmp_path):
     assert err is None
     assert str(custom_dir) in out_file
     assert Path(out_file).exists()
+
+
+def test_tc_cp_09_get_config_reloads_on_mtime(tmp_path, monkeypatch):
+    """TC-CP-09: get_config tự reload khi config.yaml đổi — không cần restart MCP."""
+    import fastbusiness_mcp.mcp_app as app
+
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text("clone_things: {max_objects: 50}", encoding="utf-8")
+    monkeypatch.setenv("FASTBUSINESS_CONFIG_PATH", str(cfg_file))
+    monkeypatch.delenv("FASTBUSINESS_CONFIG_PATH_FILE", raising=False)
+
+    app._CONFIG = None
+    app._CONFIG_MTIMES = {}
+    try:
+        c1 = app.get_config()
+        assert c1["clone_things"]["max_objects"] == 50
+
+        cfg_file.write_text("clone_things: {max_objects: 99}", encoding="utf-8")
+        new_mtime = cfg_file.stat().st_mtime + 5
+        os.utime(cfg_file, (new_mtime, new_mtime))
+
+        c2 = app.get_config()
+        assert c2["clone_things"]["max_objects"] == 99
+    finally:
+        app._CONFIG = None
+        app._CONFIG_MTIMES = {}

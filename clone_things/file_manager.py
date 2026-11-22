@@ -240,6 +240,55 @@ def _get_default_scripts_folder() -> Path:
     return scripts_dir
 
 
+def _sql_temp_allowed_roots(
+    config: dict[str, Any],
+    is_antigravity: bool | None = None,
+    custom_skills_root: str | Path | None = None,
+) -> list[Path]:
+    """Thư mục được phép auto-create thư mục cha cho path_to_pasted:
+    sql_temp_folder hiệu lực (đã resolve antigravity redirect) + {MCP_BASE}/Scripts."""
+    roots: list[Path] = []
+    clone_cfg = config.get("clone_things") or {}
+    env_sql_folder = os.environ.get("CLONE_THINGS_SQL_TEMP_FOLDER", "").strip()
+    sql_temp_folder = env_sql_folder or (clone_cfg.get("sql_temp_folder") or "")
+    if sql_temp_folder:
+        if is_antigravity is None and "is_antigravity" in clone_cfg:
+            is_antigravity = bool(clone_cfg["is_antigravity"])
+        resolved = resolve_sql_temp_folder(
+            str(sql_temp_folder),
+            is_antigravity=is_antigravity,
+            custom_skills_root=custom_skills_root,
+        )
+        roots.append(Path(resolved))
+    try:
+        roots.append(_get_default_scripts_folder())
+    except Exception:
+        pass
+    return roots
+
+
+def _ensure_parent_in_allowed_roots(
+    p: Path,
+    config: dict[str, Any],
+    is_antigravity: bool | None = None,
+    custom_skills_root: str | Path | None = None,
+) -> bool:
+    """Tạo thư mục cha của p khi p nằm trong sql_temp_folder/Scripts (UNC/ổ map
+    coi là một). True khi parent tồn tại sau xử lý."""
+    from .open_editor import _norm_for_compare
+
+    rp = _norm_for_compare(str(p.absolute()))
+    for root in _sql_temp_allowed_roots(config, is_antigravity, custom_skills_root):
+        rn = _norm_for_compare(str(root))
+        if rn and (rp == rn or rp.startswith(rn + "/")):
+            try:
+                p.parent.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                return False
+            return p.parent.is_dir()
+    return False
+
+
 def resolve_output_file(
     path_to_pasted: str,
     seed_object: str,
@@ -259,13 +308,17 @@ def resolve_output_file(
     Nếu IDE là Antigravity: chuyển hướng tạo file vào ~/.gemini/config/skills/<folder_name>.
     Cả 2 nhánh đều ghi manifest nguồn (.fbo_sql_temp_source.json) để extension
     fbo-autocomplete auto-switch DB khi user click file .sql.
+    Thư mục cha của path_to_pasted chưa có → tự tạo nếu path nằm trong
+    sql_temp_folder/Scripts; ngoài ra → invalid_path_to_pasted.
     """
     raw_path = (path_to_pasted or "").strip()
     if raw_path:
         p = Path(raw_path)
         if p.suffix.lower() != ".sql":
             return "", "invalid_path_to_pasted"
-        if not p.parent.exists():
+        if not p.parent.exists() and not _ensure_parent_in_allowed_roots(
+            p, config, is_antigravity, custom_skills_root
+        ):
             return "", "invalid_path_to_pasted"
         if not p.exists():
             p.write_text("\ufeff", encoding="utf-8")

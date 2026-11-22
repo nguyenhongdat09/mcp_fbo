@@ -662,6 +662,10 @@ TASK_TYPES = {
             "Grid có <pivot>: row_fields/column_fields/value_fields csv — "
             "bỏ trống = auto từ <pivot> + <view id='Grid'>; token đặc "
             "biệt '?h_<field>', 'systotal', 'npivot'",
+            "Mẫu xoay VND/_nt: gọi 2 lần, row_fields+value_fields TƯỜNG "
+            "MINH (chuẩn chỉ VND+gia_tri; _02 chỉ _nt+gia_tri_nt), đừng "
+            "kéo lại trường trong Excel (bể); ghi đè file cũ → backup. "
+            "Xem skill fbo-excel-pivot",
             "Grid pivot mà view toàn field hidden → mode normal xuất "
             "rỗng (báo lỗi — đúng, file đó đáng lẽ đi mode pivot)",
             "Tool TỰ chạy AddFieldToReport trước export: inject field "

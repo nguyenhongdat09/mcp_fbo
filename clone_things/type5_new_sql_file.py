@@ -54,9 +54,9 @@ def run_type5_new_sql_file(
             "elapsed_ms": elapsed(),
         }
 
-    opened, warn = open_file_for_user(out_file, open_editor_cmd, open_file)
-    if warn:
-        warnings.append(warn)
+    opened, open_reason = open_file_for_user(out_file, open_editor_cmd, open_file)
+    if open_reason and open_reason.startswith(("open_file_failed", "open_file_skipped")):
+        warnings.append(open_reason)
 
     logger.info("type=5 created sql temp file: %s", out_file)
     return {
@@ -67,6 +67,7 @@ def run_type5_new_sql_file(
         "path_to_pasted": out_file,
         "encoding": "utf-8-bom",
         "opened": bool(opened),
+        "open_reason": open_reason,
         "hint": (
             "File .sql temp rỗng trong sql_temp_folder — viết SQL vào bằng "
             "Edit/Write (KHÔNG tạo .sql trong workspace); xong check syntax "

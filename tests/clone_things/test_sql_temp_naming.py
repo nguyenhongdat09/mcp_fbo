@@ -170,3 +170,51 @@ def test_resolve_output_file_antigravity_skills(tmp_path):
     assert p2.exists()
 
 
+def test_resolve_output_file_autocreate_parent_in_temp_root(tmp_path):
+    """path_to_pasted có thư mục cha chưa tồn tại → tự tạo khi nằm trong sql_temp_folder."""
+    from clone_things.file_manager import resolve_output_file
+
+    config = {"clone_things": {"sql_temp_folder": str(tmp_path)}}
+    target = tmp_path / "sub" / "deep" / "out.sql"
+    out_file, err = resolve_output_file(str(target), "zc_test", config)
+    assert err is None
+    assert target.parent.is_dir()
+    assert Path(out_file).exists()
+    assert Path(out_file).read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_resolve_output_file_autocreate_parent_in_scripts_root(tmp_path):
+    """path_to_pasted trong {MCP_BASE}/Scripts → tự tạo thư mục cha."""
+    from clone_things.file_manager import resolve_output_file, _get_default_scripts_folder
+
+    scripts = _get_default_scripts_folder()
+    target = scripts / "auto_created_ut" / "out.sql"
+    try:
+        out_file, err = resolve_output_file(str(target), "zc_test", {"clone_things": {}})
+        assert err is None
+        assert target.parent.is_dir()
+        assert Path(out_file).exists()
+    finally:
+        # Dọn dẹp file + thư mục test tạo trong Scripts
+        try:
+            target.unlink()
+        except Exception:
+            pass
+        try:
+            target.parent.rmdir()
+        except Exception:
+            pass
+
+
+def test_resolve_output_file_parent_outside_still_invalid(tmp_path):
+    """path_to_pasted ngoài sql_temp_folder/Scripts + parent thiếu → invalid_path_to_pasted."""
+    from clone_things.file_manager import resolve_output_file
+
+    config = {"clone_things": {"sql_temp_folder": str(tmp_path / "sqltemp")}}
+    outside = tmp_path / "other" / "missing" / "out.sql"
+    out_file, err = resolve_output_file(str(outside), "zc_test", config)
+    assert err == "invalid_path_to_pasted"
+    assert out_file == ""
+    assert not outside.parent.exists()
+
+

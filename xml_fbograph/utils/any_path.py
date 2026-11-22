@@ -214,12 +214,17 @@ def _strip_quotes(s: str) -> str:
     return s.strip().strip('"').strip("'").strip()
 
 
-def resolve_any_path(path_str: str, reference_file: str = "") -> ResolvedPath:
+def resolve_any_path(
+    path_str: str, reference_file: str = "", feed_sticky: bool = True
+) -> ResolvedPath:
     """Resolve path bất kỳ (abs file/dir, relative) thành absolute path trên disk.
 
     - Abs + tồn tại: xong; detect project_root, nuôi sticky context.
     - Relative: thử ``<root>/App_Data/Controllers/<rel>`` rồi ``<root>/<rel>``
       với root lấy từ reference_file -> sticky context -> known projects.
+    - ``feed_sticky=False``: chỉ resolve/detect root, không ghi đè sticky
+      context (dùng khi resolve path phụ như project_source của clone_things —
+      project nguồn không được lái sticky của các call sau).
     - Không resolve được: error ``path_not_found`` kèm ``tried[]`` + ``hint``;
       chưa có context nào: error ``no_project_context``.
     """
@@ -246,7 +251,11 @@ def resolve_any_path(path_str: str, reference_file: str = "") -> ResolvedPath:
                 pass
             kind = "file" if p.is_file() else "dir"
             project_root = _canonical_project_root(_detect_project_root(p))
-            switched_from = set_project_root(project_root) if project_root else None
+            switched_from = (
+                set_project_root(project_root)
+                if project_root and feed_sticky
+                else None
+            )
             return ResolvedPath(
                 ok=True,
                 abs_path=str(p),
@@ -318,7 +327,7 @@ def resolve_any_path(path_str: str, reference_file: str = "") -> ResolvedPath:
                     continue  # vượt ra ngoài project (../) — bỏ qua
                 kind = "file" if resolved.is_file() else "dir"
                 project_root = _canonical_project_root(_detect_project_root(resolved)) or base
-                switched_from = set_project_root(project_root)
+                switched_from = set_project_root(project_root) if feed_sticky else None
                 return ResolvedPath(
                     ok=True,
                     abs_path=str(resolved),

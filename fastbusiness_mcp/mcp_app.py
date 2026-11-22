@@ -52,11 +52,32 @@ logger = setup_logger(__name__)
 server = MCPServer("fastbusiness-mcp-server")
 
 _CONFIG: dict | None = None
+_CONFIG_MTIMES: dict[str, float] = {}
+
+
+def _config_source_mtimes() -> dict[str, float]:
+    """mtime của config.yaml + config_path.yaml đã resolve (reload khi file đổi)."""
+    from fastbusiness_mcp.config_paths import (
+        resolve_config_path,
+        resolve_config_path_local,
+    )
+
+    mtimes: dict[str, float] = {}
+    for f in (
+        resolve_config_path("config.yaml"),
+        resolve_config_path_local("config_path.yaml"),
+    ):
+        if f is not None:
+            try:
+                mtimes[str(f)] = f.stat().st_mtime
+            except OSError:
+                mtimes[str(f)] = -1.0
+    return mtimes
 
 
 def load_config(config_path: str = "config.yaml") -> dict:
     """Tải file cấu hình config.yaml và merge đường dẫn máy từ config_path.yaml."""
-    global _CONFIG
+    global _CONFIG, _CONFIG_MTIMES
     from fastbusiness_mcp.config_paths import (
         resolve_config_path,
         load_machine_paths,
@@ -89,14 +110,23 @@ def load_config(config_path: str = "config.yaml") -> dict:
     logger.info(f"Effective paths: sql_temp_folder='{sql_path}'")
 
     _CONFIG = cfg
+    _CONFIG_MTIMES = _config_source_mtimes()
     return _CONFIG
 
 
 def get_config() -> dict:
-    """Lấy cấu hình hiện tại (tự động load nếu chưa khởi tạo)."""
+    """Lấy cấu hình hiện tại (tự động load nếu chưa khởi tạo; tự reload khi
+    config.yaml/config_path.yaml đổi mtime — không cần restart MCP)."""
     global _CONFIG
     if _CONFIG is None:
         _CONFIG = load_config()
+        return _CONFIG
+    try:
+        if _config_source_mtimes() != _CONFIG_MTIMES:
+            logger.info("Config file changed — reloading config.yaml/config_path.yaml")
+            _CONFIG = load_config()
+    except Exception:
+        pass
     return _CONFIG
 
 
@@ -747,6 +777,13 @@ def clone_things_tool(
             description="SP30+: truyền dòng <page id=\"..\" v=\"..\" e=\"..\" controller=\"..\" template=\"..\"/> → tool nhét vào block <!--Customize--> của App_Data/PageMetadata.xml (tự tạo block nếu thiếu). object trống → chỉ đăng ký page. Thiếu template → tự gợi ý theo khuôn fragment + controller cùng họ. Dùng khi thêm menu mới / đăng ký trang cho chức năng.",
         ),
     ] = "",
+    open_file: Annotated[
+        bool,
+        Field(
+            default=False,
+            description="Mở file .sql kết quả trên editor sau khi ghi. Mặc định false — agent KHÔNG truyền (không bật editor, chỉ trả path); chỉ truyền true khi user yêu cầu xem file ngay trên editor. File luôn mở vào cửa sổ editor đang có (reuse-window hoặc đúng cửa sổ workspace chứa project), không tạo cửa sổ mới.",
+        ),
+    ] = False,
 ) -> str:
     """
     BƯỚC 1 BẮT BUỘC khi cần clone object SQL giữa 2 dự án FBO hoặc lấy object ra chỉnh sửa hoặc copy file:
@@ -819,6 +856,7 @@ def clone_things_tool(
             where=where,
             new_name=new_name,
             page=page,
+            open_file=open_file,
             config=cfg,
         )
         return format_clone_result(result)
@@ -1419,7 +1457,7 @@ def excel_handler(
         Optional[Union[str, List[str]]],
         Field(
             default=None,
-            description="CHỈ khi grid có <pivot>. CSV 'a,b,c' hoặc list field cho vùng Row Labels. Token 'systotal' (cột tổng ẩn), '?h_<field>' (header field Report XML — caption động). Bỏ trống → auto = rowField + 'systotal' + field <view id='Grid'> dạng '?h_<name>' (trừ trùng dataFields).",
+            description="CHỈ khi grid có <pivot>. CSV 'a,b,c' hoặc list field cho vùng Row Labels. Token 'systotal' (cột tổng ẩn), '?h_<field>' (header field Report XML — caption động). Bỏ trống → auto = rowField + 'systotal' + field <view id='Grid'> dạng '?h_<name>' (trừ trùng dataFields). LƯU Ý: auto lấy TẤT CẢ field trong <view> — grid có cả cột VND lẫn '_nt' thì mẫu ra đủ cả hai. Muốn mẫu chuẩn chỉ VND / mẫu ngoại tệ chỉ '_nt' thì TRUYỀN TƯỜNG MINH ngay lần gọi này (vd chuẩn: 'xsearch,systotal,?h_stt,?h_ma_vv,?h_increase,...'; ngoại tệ: '...,?h_increase_nt,...'); KHÔNG xuất sai rồi vào Excel gỡ/kéo lại trường — pivot sẽ bể. 'xsearch' và 'systotal' luôn có trong danh sách và phải ẨN trên mẫu in.",
         ),
     ] = None,
     column_fields: Annotated[
@@ -1433,7 +1471,7 @@ def excel_handler(
         Optional[Union[str, List[str]]],
         Field(
             default=None,
-            description="CHỈ khi grid có <pivot>. CSV/list field cho vùng Values (mặc định Sum). Bỏ trống → auto = dataFields của <pivot>.",
+            description="CHỈ khi grid có <pivot>. CSV/list field cho vùng Values (mặc định Sum). Bỏ trống → auto = dataFields của <pivot> (nếu pivot khai 'gia_tri, gia_tri_nt' thì mẫu có cả hai). Mẫu chuẩn (VND) truyền 'gia_tri'; mẫu ngoại tệ truyền 'gia_tri_nt' — mẫu ngoại tệ không được có cột VND/gia_tri, mẫu chuẩn không được có cột '_nt'.",
         ),
     ] = None,
     output_path: Annotated[
@@ -1447,7 +1485,7 @@ def excel_handler(
         Optional[str],
         Field(
             default=None,
-            description="TÊN file .xlsx muốn xuất, vd 'zcbccashflow_01.xlsx' hoặc 'zcbccashflow_01' (thiếu đuôi tự thêm '.xlsx') — đặt trong '<Controllers>\\Templates\\Excel'. Bỏ trống → '<tên_grid>.xlsx'. KHÔNG truyền cùng output_path.",
+            description="TÊN file .xlsx muốn xuất, vd 'zcbccashflow_01.xlsx' hoặc 'zcbccashflow_01' (thiếu đuôi tự thêm '.xlsx') — đặt trong '<Controllers>\\Templates\\Excel'. Bỏ trống → '<tên_grid>.xlsx'. KHÔNG truyền cùng output_path. Quy ước tên: '<ctrl>_01' = mẫu chuẩn (VND), '<ctrl>_02' = mẫu ngoại tệ (khớp form 110/120 trong Report XML). File đích đã tồn tại bị GHI ĐÈ không hỏi — nếu user đã format tay thì backup trước.",
         ),
     ] = None,
     defaults_only: Annotated[
@@ -1458,13 +1496,35 @@ def excel_handler(
         ),
     ] = False,
 ) -> str:
-    """Xuất mẫu in Excel (.xlsx) từ file Grid XML của báo cáo FBO — tự nhận
-    diện thẻ <pivot>: có → Excel xoay (PivotTable), không → Excel thường.
-    Trước khi export luôn chạy AddFieldToReport: inject field h_* thiếu vào
-    Controllers/Report/<tên_grid>.xml (xem report_update trong kết quả).
-    Output mặc định Controllers/Templates/Excel/<tên_grid>.xlsx (vị trí
-    templateFile của Report). defaults_only=True để xem field gợi ý mà
-    không ghi file."""
+    """Xuất mẫu in Excel (.xlsx) từ file Grid XML của báo cáo FBO.
+    GHI 2 THỨ: (1) file .xlsx đích — nếu đã tồn tại thì BỊ GHI ĐÈ, không hỏi;
+    (2) Controllers/Report/<tên_grid>.xml — tự inject field h_* còn thiếu
+    (chỉ khi file Report cùng tên tồn tại, không tạo file Report mới).
+    Trả về dòng "Đã xuất mẫu Excel (<mode>): <path>" kèm dòng
+    "Report XML: <status>" (updated / up_to_date / report_not_found /
+    no_fields_block) và danh sách field đã thêm nếu có.
+
+    Tự nhận diện thẻ <pivot>: có → Excel xoay (PivotTable, cần Excel desktop),
+    không → Excel thường. Output mặc định
+    Controllers/Templates/Excel/<tên_grid>.xlsx (vị trí templateFile của
+    Report); đổi tên dùng excel_name, đổi đường dẫn dùng output_path.
+    defaults_only=True chỉ trả JSON field gợi ý, KHÔNG ghi gì cả (kể cả
+    Report XML) — nên gọi trước khi export thật.
+
+    QUY TẮC MẪU XOAY (pivot):
+    - Kéo ĐÚNG cột ngay từ lần gọi này (row_fields/value_fields tường minh);
+      không sửa trường pivot trong Excel sau khi xuất (pivot bể).
+    - Báo cáo có cả cột VND và '_nt': gọi 2 lần — mẫu chuẩn (_01) chỉ cột VND
+      + value 'gia_tri'; mẫu ngoại tệ (_02) chỉ cột '_nt' + value 'gia_tri_nt'.
+    - 'xsearch', 'systotal' luôn nằm trong row_fields nhưng phải ẨN trên mẫu
+      in (cột A:B); Grid xoay không khai cột 'systotal' trong <view>, và
+      <pivot indexView> = số field trong <view>.
+    - Header Report XML của cột VND và '_nt' phải KHÁC chữ nhau (tên trường
+      cache pivot trùng → Excel báo file hỏng).
+    - Ô tiêu đề mẫu sinh ra dùng '!1.thang1/thang2/nam' — Filter phải trả
+      các cột đó ở recordset 1, hoặc đổi sang dòng ngày
+      '#?h_tu_ngay + + !1.tu_ngay + + ?h_den_ngay + + !1.den_ngay'.
+    Chi tiết + format chuẩn: skill fbo-excel-pivot."""
     try:
         if defaults_only:
             from excel_handler import ExcelHandlerRequest
@@ -1494,7 +1554,13 @@ def excel_handler(
             output_path=output_path,
             excel_name=excel_name,
         )
-        return f"Đã xuất mẫu Excel ({result.mode}): {result.output_path}"
+        msg = f"Đã xuất mẫu Excel ({result.mode}): {result.output_path}"
+        ru = result.report_update
+        if ru is not None:
+            msg += f"\nReport XML: {ru.status} ({ru.report_path})"
+            if ru.added_fields:
+                msg += "\nField h_* đã thêm: " + ", ".join(ru.added_fields)
+        return msg
     except Exception as e:
         logger.error(f"excel_handler execution error: {e}")
         return format_execution_error("excel_handler", e)
@@ -1508,14 +1574,14 @@ def acceptance_xml_tool(
     file_paths: Annotated[
         Union[str, List[str]],
         Field(
-            description="BẮT BUỘC. 1 path file .xml hoặc nhiều path cách nhau bởi dấu phẩy (hoặc list). Path abs (local/UNC) hoặc relative (tự resolve qua sticky project). CHỈ chấp nhận .xml — file khác loại được liệt vào invalid_files và các file .xml còn lại vẫn xử lý bình thường."
+            description="BẮT BUỘC. 1 path file .xml/.aspx hoặc nhiều path cách nhau bởi dấu phẩy (hoặc list). Path abs (local/UNC) hoặc relative (tự resolve qua sticky project). CHỈ chấp nhận .xml/.aspx — file khác loại được liệt vào invalid_files và các file còn lại vẫn xử lý bình thường."
         ),
     ],
     format: Annotated[
         Optional[bool],
         Field(
             default=None,
-            description="True = format (pretty-print, GHI ĐÈ file) rồi mới check legacy; False = chỉ check. Bỏ trống → theo config.yaml format_in_acceptance (mặc định false).",
+            description="True = format (pretty-print, GHI ĐÈ file) rồi mới check legacy; False = không format, chỉ check (nhưng vẫn tự thêm UTF-8 BOM nếu file thiếu). Bỏ trống → theo config.yaml format_in_acceptance (mặc định false).",
         ),
     ] = None,
     reference_file: Annotated[
@@ -1526,22 +1592,47 @@ def acceptance_xml_tool(
         ),
     ] = "",
 ) -> str:
-    """Chấm điểm file XML controller FBO sau khi agent sửa xong — gọi cuối phiên
-    với danh sách Dir/Grid/Filter .xml vừa đụng tới.
+    """Kiểm tra (lint) file XML controller FBO sau khi agent sửa xong — gọi cuối
+    phiên với danh sách Dir/Grid/Filter .xml vừa đụng tới. Không chấm điểm số:
+    trả status ok/warning/error + diagnostics theo dòng. CÓ THỂ GHI FILE:
+    luôn tự thêm BOM (kể cả format=false), và ghi đè khi format=true.
+    File .aspx cũng chấp nhận nhưng CHỈ check/chuyển UTF-8 BOM (không format,
+    không check legacy, bỏ qua param format).
 
-    Pipeline per file:
-    1. Validate .xml (file khác loại -> invalid, xử lý tiếp file còn lại).
-    2. Auto thêm UTF-8 BOM nếu file là UTF-8 không BOM (chức năng ẩn, luôn chạy).
-    3. Format XML (ghi đè, giữ encoding/EOL) — theo param `format` hoặc config.
-    4. Check legacy full: field trên view chưa khai báo, thừa/thiếu phần tử
+    Pipeline per file .xml:
+    1. Validate .xml/.aspx (file khác loại -> invalid, xử lý tiếp file còn lại).
+    2. Auto thêm UTF-8 BOM nếu file là UTF-8 không BOM (luôn chạy, kể cả
+       format=false — đây là thao tác ghi file duy nhất khi chỉ check).
+       File .aspx thay bằng: chuyển sang UTF-8 BOM nếu chưa đúng.
+    2b. Auto-fix (GHI FILE, Dir/Filter/Grid, chỉ phần nằm nguyên văn trong file,
+       không sửa file entity): field Decimal/Int* thiếu items Numeric -> tự thêm
+       <items style="Numeric"/>; <category index=N> không field nào trỏ tới ->
+       xóa (không còn category nào -> xóa cả <categories>); field categoryIndex
+       trỏ category không tồn tại -> xóa attr categoryIndex. Danh sách thay đổi
+       ở result.auto_fixed[{action,field|category_index,line,message}] — agent
+       KHÔNG cần tự sửa các lỗi này nữa.
+    3. Format XML (ghi đè, giữ encoding/EOL) — theo param `format` hoặc
+       config.yaml format_in_acceptance (mặc định false).
+    4. Check entity (mọi file .xml): &name; dùng nhưng chưa khai báo trong
+    DOCTYPE -> error; SYSTEM entity trỏ file .ent/.xml không tồn tại ->
+    error. File ngoài Controllers\\{Dir,Grid,Filter} chỉ chạy bước này
+    (skipped check legacy/DB).
+    5. Check legacy full: field trên view chưa khai báo, thừa/thiếu phần tử
     pattern, field chưa xuống view, numeric thiếu items style=Numeric, khóa
-    chính vs code=, categoryIndex, anchor/split, pattern quá dài; Grid thêm
-    rule allowFilter (query + Declare + Filter.ent); Options/Message.xml check
-    duplicate field. XML ngoài Controllers\\{Dir,Grid,Filter} -> skipped.
+    chính vs code=, categoryIndex, anchor/split, pattern quá dài;
+    Options/Message.xml check duplicate field.
+    6. Check DB (app): mỗi <items information="col$object.col[%l]"> trên
+    <field> được đối chiếu sys.columns — object (bảng/view) phải tồn tại và
+    đủ cột; %l check thêm cột đuôi "2" (vd ten_kv%l -> ten_kv + ten_kv2).
+    Thiếu -> warning nêu rõ cột nào cần sửa trong information. Không kết nối
+    được DB thì bỏ qua (result kèm information_check_skipped).
+    7. File *Approval.xml: controller name (tên file bỏ .xml) phải đăng ký
+    trong Controllers\\Filter\\Config\\Initialize.xml và
+    Controllers\\Grid\\Config\\Aggregation.v — thiếu -> warning.
 
     Trả JSON: summary{ok,warning,error,skipped,invalid,formatted,bom_added} +
-    results[] per-file {file,status,formatted,changed,bom_added,diagnostics
-    [{line,severity,message}]} + invalid_files[]."""
+    results[] per-file {file,status,formatted,changed,bom_added,auto_fixed[],
+    diagnostics[{line,severity,message}]} + invalid_files[]."""
     try:
         cfg = get_config()
         default_format = bool(cfg.get("format_in_acceptance", False))

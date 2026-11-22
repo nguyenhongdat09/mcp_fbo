@@ -31,7 +31,10 @@ clone_things:
   # type=2 (clone data): số dòng tối đa lấy theo WHERE — vượt → truncated
   data_max_rows: 1000
 
-  # false = chỉ ghi file, không mở UI
+  # Mở file .sql trên editor sau khi ghi. Chỉ áp dụng khi caller KHÔNG truyền
+  # param open_file — tool MCP clone_things mặc định open_file=false (agent
+  # không bật editor). File luôn mở vào cửa sổ đang có (reuse-window hoặc đúng
+  # cửa sổ workspace chứa project), không tạo cửa sổ mới.
   open_file: true
 
   # true = tự động deploy (EXECUTE DDL/definition) lên DB target; false = chỉ ghi file .sql

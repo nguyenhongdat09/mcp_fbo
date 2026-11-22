@@ -247,3 +247,51 @@ def test_ac_vis_6_path_not_found_no_regress(two_projects):
     assert res2["tried"]
     # field ctx vẫn echo (null) cho nhất quán
     assert "project_root" in res2
+
+
+# ---------------------------------------------------------------------------
+# AC-VIS-7: clone_things — project_source KHÔNG nuôi sticky (chỉ target nuôi)
+# ---------------------------------------------------------------------------
+
+
+def test_ac_vis_7_clone_things_source_does_not_drive_sticky(two_projects, tmp_path):
+    from clone_things.service import clone_things
+    from xml_fbograph.utils.any_path import last_project_root
+
+    pa, pb = two_projects
+    mcp_read_local_file(
+        str(pa / "App_Data" / "Controllers" / "Dir" / "SOTran.xml"), read_option=1
+    )  # sticky = A
+
+    sql_dir = tmp_path / "sqltemp"
+    sql_dir.mkdir()
+    cfg = {"clone_things": {"sql_temp_folder": str(sql_dir), "open_file": False}}
+
+    res = clone_things(type=5, project_source=str(pb), config=cfg)
+    assert res["success"] is True
+    # echo project_root = source (B) nhưng KHÔNG switch warning, sticky vẫn A
+    assert Path(res["project_root"]).resolve() == pb.resolve()
+    assert not any("project_root switched" in w for w in res["warnings"])
+    assert Path(last_project_root()).resolve() == pa.resolve()
+
+
+def test_ac_vis_7b_clone_things_target_still_feeds_sticky(two_projects, tmp_path):
+    from clone_things.service import clone_things
+    from xml_fbograph.utils.any_path import last_project_root
+
+    pa, pb = two_projects
+    mcp_read_local_file(
+        str(pa / "App_Data" / "Controllers" / "Dir" / "SOTran.xml"), read_option=1
+    )  # sticky = A
+
+    sql_dir = tmp_path / "sqltemp"
+    sql_dir.mkdir()
+    cfg = {"clone_things": {"sql_temp_folder": str(sql_dir), "open_file": False}}
+
+    res = clone_things(
+        type=5, project_source=str(pa), project_target=str(pb), config=cfg
+    )
+    assert res["success"] is True
+    assert Path(res["project_root"]).resolve() == pb.resolve()
+    assert any("project_root switched" in w for w in res["warnings"])
+    assert Path(last_project_root()).resolve() == pb.resolve()

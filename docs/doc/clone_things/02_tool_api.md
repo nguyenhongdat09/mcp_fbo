@@ -29,7 +29,7 @@ Implementer **được phép** thêm các param optional sau (không bắt buộ
 | `db_type` | `"app"` | `app` \| `sys` — connection app/sys |
 | `max_objects` | `50` | Giới hạn số object xử lý trong 1 lần gọi (anti runaway) |
 | `exclude_like` | default infra patterns | Regex loại trừ khỏi enqueue dependency |
-| `open_file` | `true` | Có mở editor sau khi ghi hay không |
+| `open_file` | `false` | Có mở editor sau khi ghi hay không. Param MCP default `false` — agent không truyền → không bật editor. `config.yaml clone_things.open_file` chỉ áp dụng khi caller không truyền param (người dùng gọi tay vẫn mở được). File mở vào cửa sổ đang có, không tạo cửa sổ mới |
 
 Nếu chưa thêm param MCP, vẫn phải đọc tương đương từ `config.yaml` + hard default trong code.
 
@@ -117,7 +117,7 @@ Trả lỗi dạng chuẩn MCP (string hoặc JSON error — thống nhất vớ
 | type=1 `mode_recursion` ∉ {0,1} | `invalid_mode_recursion` | |
 | Không resolve được Web.config source | `invalid_project_source` | cannot resolve connection from project_source |
 | Không resolve được Web.config target (type=0) | `invalid_project_target` | cannot resolve connection from project_target |
-| `path_to_pasted` có giá trị nhưng parent folder không tồn tại | `invalid_path_to_pasted` | parent directory does not exist |
+| `path_to_pasted` có giá trị nhưng parent folder không tồn tại **và** path ngoài `sql_temp_folder`/`Scripts` | `invalid_path_to_pasted` | parent directory does not exist (trong `sql_temp_folder`/`Scripts` thì tự tạo parent) |
 | `path_to_pasted` trỏ tới path không phải `.sql` | `invalid_path_to_pasted` | path_to_pasted must be a .sql file |
 | `path_to_pasted` rỗng và `sql_temp_folder` trống / không tồn tại | `sql_temp_folder_not_configured` | giống NewSqlTemp: chưa cấu hình thư mục |
 | XML seed (type=0 hoặc type=1) nhưng file không tồn tại | `xml_not_found` | XML path not found |
@@ -159,7 +159,7 @@ Return: **JSON string** đúng schema `04_json_response.md` (nhánh type=0 hoặ
 ## 6. Side effects (phải document trong tool description)
 
 1. **Ghi / tạo file** trên đĩa (`path_to_pasted` hoặc sql temp).
-2. **Mở editor** (subprocess / `os.startfile`) nếu `open_file` hiệu lực.
+2. **Mở editor** (subprocess / `os.startfile`) nếu `open_file` hiệu lực. Editor họ VS Code (code/cursor/antigravity) **không bao giờ tạo cửa sổ mới**: nếu detect được cửa sổ đang mở workspace là thư mục cha của project root (đọc `%APPDATA%\<Product>\Backups\*\workspaces.json`, chuẩn hóa UNC/ổ map trước khi so) → `exe <workspace> <file>`; không detect được → `exe --reuse-window --goto <file>` (cửa sổ active gần nhất). File trong `%TEMP%\...\scratchpad` của agent cũng không tự mở. Kết quả trả `opened` + `open_reason` (tắt bởi config / không mở được / đã mở vào cửa sổ nào).
 3. **Đọc** catalog + definition từ SQL Server (type=0: source+target; type=1: chỉ source) — **không** INSERT/UPDATE/DROP.
 4. **type=1:** không deploy dù config `execute_clone=true`.
 
