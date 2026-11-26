@@ -8,3 +8,8 @@ clone_things:
   sql_temp_folder: ""
 
 user_name: "DATNH"
+
+# true = ẩn tool acceptance_xml khỏi MCP, lint chạy qua hook Claude Code.
+# Không cần sửa tay: "fastbusiness_mcp.exe install-hook" tự bật,
+# "uninstall-hook" tự tắt.
+acceptance_via_hook: false

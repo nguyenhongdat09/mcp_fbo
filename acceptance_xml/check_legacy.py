@@ -214,6 +214,9 @@ def get_field_on_view(content: str) -> List[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
+_EXTERNAL_FIELD_RE = re.compile(r'<field\b[^>]*\sexternal\s*=\s*"true"', re.IGNORECASE)
+
+
 def check_legacy_item(
     field_item,
     fields_declare,
@@ -266,6 +269,9 @@ def check_legacy_item(
     if not has_unresolved_view_entities and field_not_on_view:
         all_view_fields = {f for item in field_distinct for f in item["fields"]}
         for item_field in fields_declare:
+            # Field external không bắt buộc xuất hiện trên view.
+            if _EXTERNAL_FIELD_RE.match(item_field["value"]):
+                continue
             if item_field["key"] not in all_view_fields:
                 diagnostics.append(
                     _set_diag(
@@ -352,14 +358,6 @@ def check_structure_rules(content: str, diagnostics: list, line_count: int, incl
             if not re.match(r"^[01-]+$", pattern):
                 continue
             item_line = line_at(it["index"])
-            if master_cols > 0 and len(pattern) > master_cols:
-                diagnostics.append(
-                    _set_diag(
-                        item_line,
-                        f'Pattern "{pattern}" dài {len(pattern)} vượt số cột master ({master_cols})',
-                        line_count,
-                    )
-                )
             if re.search(r"110{3,}11", pattern):
                 diagnostics.append(
                     _set_diag(

@@ -88,3 +88,31 @@ def test_crlf_and_grid():
     text, ch = auto_fix(xml, "grid", {})
     assert '<header v="A"/>\r\n      <items style="Numeric"/>\r\n    </field>' in text
     assert len(ch) == 1
+
+
+def test_compact_formatter():
+    import json
+    from acceptance_xml.formatter import format_acceptance_result
+    res = {
+        "success": True, "format_enabled": False,
+        "summary": {"total": 2, "ok": 1, "warning": 0, "error": 1, "auto_fixed": 1},
+        "invalid_files": [],
+        "results": [
+            {"file": r"\h\P\App_Data\Controllers\Dir\A.xml", "status": "error", "formatted": False,
+             "changed": True, "bom_added": False, "title_fixed": False,
+             "auto_fixed": [{"action": "add_numeric_items", "field": "x", "line": 3, "message": "m1"}],
+             "diagnostics": [{"line": 7, "severity": "warning", "message": "w"}]},
+            {"file": r"\h\P\App_Data\Controllers\Grid\A.xml", "status": "ok", "formatted": False,
+             "changed": False, "bom_added": False, "diagnostics": []},
+        ],
+    }
+    out = json.loads(format_acceptance_result(res))
+    assert out == {
+        "summary": {"total": 2, "ok": 1, "error": 1, "auto_fixed": 1},
+        "root": r"\h\P\App_Data\Controllers",
+        "results": [
+            {"file": r"Dir\A.xml", "status": "error", "changed": True,
+             "auto_fixed": ["L3 m1"], "diagnostics": ["L7 W: w"]},
+            {"file": r"Grid\A.xml", "status": "ok"},
+        ],
+    }

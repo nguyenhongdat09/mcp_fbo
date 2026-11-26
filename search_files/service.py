@@ -568,11 +568,29 @@ def search_files(
     if mode_norm == "files_only":
         max_list = 2000
         files = [rel for rel, _ in candidates]
+        # Có pattern -> lọc theo path tương đối (tên file/thư mục), không đọc nội dung
+        if pattern:
+            if regex:
+                try:
+                    name_re = re.compile(pattern, 0 if case_sensitive else re.IGNORECASE)
+                except re.error as e:
+                    return _ctx({"success": False, "error_code": "invalid_regex",
+                                 "message": f"Regex không hợp lệ: {e}"})
+                files = [f for f in files if name_re.search(f)]
+            else:
+                needle = pattern if case_sensitive else pattern.lower()
+                files = [f for f in files if needle in (f if case_sensitive else f.lower())]
+        files_matched = len(files)
+        if pattern and not files_matched and files_candidate:
+            warnings.append(
+                f"0/{files_candidate} file có tên/path chứa pattern — files_only chỉ so tên/path "
+                "file, KHÔNG đọc nội dung. Tìm chuỗi trong nội dung file dùng mode='content'."
+            )
         truncated = len(files) > max_list
         if truncated:
             files = files[:max_list]
             warnings.append(
-                f"files list capped at {max_list} (files_candidate={files_candidate})"
+                f"files list capped at {max_list} (files_matched={files_matched})"
             )
         return _ctx({
             "success": True,
@@ -581,6 +599,7 @@ def search_files(
             "files": files,
             "files_scanned": 0,
             "files_candidate": files_candidate,
+            "files_matched": files_matched,
             "truncated": truncated,
             "timed_out": timed_out,
             "warnings": warnings,

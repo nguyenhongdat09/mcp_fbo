@@ -38,6 +38,16 @@ ensure_frozen_working_directory()
 
 
 if __name__ == "__main__":
-    from fastbusiness_mcp.server import main
+    command = sys.argv[1] if len(sys.argv) > 1 else ""
+    if command == "hook":
+        from acceptance_hook.hook import main as hook_main
 
-    main()
+        hook_main()
+    elif command in ("install-hook", "uninstall-hook"):
+        from acceptance_hook.install import run
+
+        sys.exit(run(command == "install-hook"))
+    else:
+        from fastbusiness_mcp.server import main
+
+        main()

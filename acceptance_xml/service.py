@@ -59,37 +59,6 @@ def _dominant_eol(text: str) -> str:
     return "\r\n" if crlf >= lf else "\n"
 
 
-def _entity_error_diagnostics(abs_path: str, content: str) -> List[dict]:
-    """Check entity (port get_xml_entities mode=checking): &name; chưa khai báo,
-    SYSTEM entity trỏ file thiếu -> diagnostics gắn line trong content."""
-    from check_things.service import check_entities
-
-    res = check_entities([abs_path])
-    diags: List[dict] = []
-    for warn in res.get("warnings") or []:
-        diags.append({"line": 1, "severity": "warning", "message": str(warn)})
-    for err in res.get("errors") or []:
-        name = (err.get("entity_name") or "").strip()
-        line = 1
-        if name:
-            if err.get("type") == "missing_file":
-                m = re.search(r"<!ENTITY\s+(?:%\s+)?" + re.escape(name) + r"\b", content)
-            else:
-                m = re.search(r"&" + re.escape(name) + r"\s*;", content)
-            if not m:
-                m = re.search(re.escape(name), content)
-            if m:
-                line = content.count("\n", 0, m.start()) + 1
-        diags.append(
-            {
-                "line": line,
-                "severity": "error",
-                "message": err.get("message") or "Lỗi entity",
-            }
-        )
-    return diags
-
-
 def _process_one(
     path_str: str,
     do_format: bool,
@@ -205,24 +174,17 @@ def _process_one(
             # Không format: auto BOM byte-level (chức năng ẩn)
             result["bom_added"] = ensure_utf8_bom(abs_path)
 
-    # --- Check entity (port get_xml_entities mode=checking) — mọi file .xml ---
-    entity_diags: List[dict] = []
-    try:
-        entity_diags = _entity_error_diagnostics(abs_path, content_for_check)
-    except Exception as e:
-        result["entity_check_skipped"] = str(e)
-
     # --- Check legacy (full) ---
     kind = classify_path(abs_path)
     norm = abs_path.replace("\\", "/").lower()
     is_message_xml = norm.endswith("/options/message.xml")
 
     if kind == "other" and not is_message_xml:
-        result["diagnostics"] = entity_diags
-        result["status"] = _status_of(entity_diags) if entity_diags else "skipped"
+        result["diagnostics"] = []
+        result["status"] = "skipped"
         result["message"] = (
             "File .xml không nằm trong Controllers\\{Dir,Grid,Filter} — "
-            "chỉ check entity (bỏ qua check legacy)"
+            "bỏ qua check legacy"
             + (", đã format/BOM nếu bật" if do_format or result["bom_added"] else "")
         )
         return result
@@ -254,12 +216,12 @@ def _process_one(
             except Exception as e:
                 result["sysfilter_check_skipped"] = str(e)
     except Exception as e:
-        result["diagnostics"] = entity_diags
-        result["status"] = _status_of(entity_diags) if entity_diags else "error"
+        result["diagnostics"] = []
+        result["status"] = "error"
         result["message"] = f"Check legacy thất bại: {e}"
         return result
 
-    result["diagnostics"] = entity_diags + diags
+    result["diagnostics"] = diags
     result["status"] = _status_of(result["diagnostics"])
     return result
 

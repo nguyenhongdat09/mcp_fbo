@@ -40,6 +40,19 @@ pip install -r requirements.txt
 | `clone_things` | Clone object SQL (table, proc, func, view) từ project nguồn sang project đích (Target-first, recursive deps, xuất file .sql) |
 | `compare_things` | So sánh đa loại (`sql`, `table`, `xml`, `file`, `folder`) giữa 2 project hoặc 2 path đĩa/UNC → JSON agent-actionable (hunks line ranges, signals, next_actions) |
 
+## Acceptance qua hook (Claude Code)
+
+Chạy một lần trên mỗi máy, rồi khởi động lại Claude Code:
+
+```bash
+fastbusiness_mcp.exe install-hook     # cài hook, ẩn tool acceptance_xml
+fastbusiness_mcp.exe uninstall-hook   # gỡ hook, hiện lại tool
+```
+
+Hook gom file `Controllers\{Dir,Grid,Filter}`, `Options\Message.xml` và `.aspx` được sửa trong dự án nằm dưới thư mục `CustomerPro` (XML phải trong `App_Data`; ổ map được đổi về UNC),
+lint một lần khi agent kết thúc lượt; chỉ trả lỗi cho agent khi có `error` hoặc `information` thiếu cột.
+Hook có ghi file (BOM, auto-fix). IDE khác Claude Code thì không cài, tool vẫn dùng như cũ.
+
 ## Modules
 
 ```

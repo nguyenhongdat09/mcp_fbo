@@ -14,6 +14,7 @@ from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from .config_paths import acceptance_via_hook
 from .utils.logger import setup_logger
 from .tool_errors import format_execution_error, format_validation_error_message
 
@@ -138,8 +139,16 @@ def set_config(cfg: dict) -> None:
 
 def _maybe_tool(name: str, **kwargs):
     """server.tool nếu TOOLS_ENABLED[name]=True, ngược lại decorator rỗng
-    (tool không đăng ký -> không hiện trên IDE). Flag ở config.py root."""
+    (tool không đăng ký -> không hiện trên IDE). Flag ở config.py root.
+    acceptance_xml còn bị ẩn khi config_path.yaml bật acceptance_via_hook."""
+    if name == "acceptance_xml" and acceptance_via_hook():
+        logger.info("Tool 'acceptance_xml' ẩn: acceptance_via_hook=true (chạy qua hook)")
+        return lambda fn: fn
     if TOOLS_ENABLED.get(name, True):
+        # Tool trả str (đã json.dumps) -> structured output tự sinh chỉ bọc
+        # {"result": "<chuỗi>"}: escape 2 lần + gửi trùng content. Tool nào trả
+        # dict/model thật thì truyền structured_output=True.
+        kwargs.setdefault("structured_output", False)
         return server.tool(name=name, **kwargs)
     logger.info(f"Tool '{name}' disabled qua config.py TOOLS_ENABLED")
     return lambda fn: fn
@@ -1217,7 +1226,7 @@ async def search_files_tool(
     ],
     pattern: Annotated[
         str,
-        Field(default="", description="Từ khóa hoặc biểu thức chính quy (regex) cần tìm kiếm — bắt buộc khi mode='content'; bỏ trống được khi mode='definition'/'files_only'"),
+        Field(default="", description="Từ khóa hoặc biểu thức chính quy (regex) cần tìm kiếm — bắt buộc khi mode='content'; bỏ trống được khi mode='definition'/'files_only' (files_only: có pattern thì lọc theo path/tên file, không đọc nội dung)"),
     ] = "",
     regex: Annotated[
         bool,
@@ -1613,13 +1622,11 @@ def acceptance_xml_tool(
        KHÔNG cần tự sửa các lỗi này nữa.
     3. Format XML (ghi đè, giữ encoding/EOL) — theo param `format` hoặc
        config.yaml format_in_acceptance (mặc định false).
-    4. Check entity (mọi file .xml): &name; dùng nhưng chưa khai báo trong
-    DOCTYPE -> error; SYSTEM entity trỏ file .ent/.xml không tồn tại ->
-    error. File ngoài Controllers\\{Dir,Grid,Filter} chỉ chạy bước này
-    (skipped check legacy/DB).
+    4. File ngoài Controllers\\{Dir,Grid,Filter} (trừ Options/Message.xml)
+    chỉ format/BOM, bỏ qua check legacy/DB (status skipped).
     5. Check legacy full: field trên view chưa khai báo, thừa/thiếu phần tử
     pattern, field chưa xuống view, numeric thiếu items style=Numeric, khóa
-    chính vs code=, categoryIndex, anchor/split, pattern quá dài;
+    chính vs code=, categoryIndex, anchor/split;
     Options/Message.xml check duplicate field.
     6. Check DB (app): mỗi <items information="col$object.col[%l]"> trên
     <field> được đối chiếu sys.columns — object (bảng/view) phải tồn tại và
@@ -1630,9 +1637,11 @@ def acceptance_xml_tool(
     trong Controllers\\Filter\\Config\\Initialize.xml và
     Controllers\\Grid\\Config\\Aggregation.v — thiếu -> warning.
 
-    Trả JSON: summary{ok,warning,error,skipped,invalid,formatted,bom_added} +
-    results[] per-file {file,status,formatted,changed,bom_added,auto_fixed[],
-    diagnostics[{line,severity,message}]} + invalid_files[]."""
+    Trả JSON gọn: summary{total,ok,warning,error,...} (chỉ key khác 0) +
+    root (thư mục chung, khi >1 file) + results[] per-file {file (tương đối
+    so với root), status, auto_fixed["L<line> <msg>"], diagnostics["L<line>
+    <E|W|I|H>: <msg>"]}; các cờ formatted/changed/bom_added/title_fixed chỉ
+    xuất hiện khi true."""
     try:
         cfg = get_config()
         default_format = bool(cfg.get("format_in_acceptance", False))
@@ -1676,7 +1685,7 @@ server.call_tool = _safe_call_tool
 # Call logging & Response oversize guard
 # (docs/doc/gemini/GEMINI-mcp-call-logging.md & GEMINI-mcp-response-oversize-guard.md)
 # ============================================================================
-from .utils import call_log, response_guard
+from .utils import call_log, response_compact, response_guard
 
 call_log.init_call_logging()
 
@@ -1693,6 +1702,8 @@ async def _logged_call_tool(name: str, arguments: dict, context=None):
         )
         raise
     text, is_error = call_log.extract_response_text(result)
+    # Nén JSON (bỏ indent + key nhiễu rỗng) trước recovery/guard
+    result, text = response_compact.apply(name, result, text)
     # Lỗi có luật recovery → gắn "bước tiếp theo" (tool_help/recovery.py)
     try:
         from tool_help.recovery import attach_recovery, build_recovery

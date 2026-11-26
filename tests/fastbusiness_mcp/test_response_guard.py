@@ -199,7 +199,8 @@ def test_ac_ovf_6_logged_call_tool_integration(log_dir, monkeypatch):
     r = recs[0]
     assert r["tool"] == "search_files"
     assert r["oversized"] is True
-    assert r["result_chars"] == len(raw_text)
+    # Guard đo trên text đã nén (response_compact chạy trước guard)
+    assert r["result_chars"] == len(json.dumps(big_data, separators=(",", ":")))
     assert r["result_file"] == compact_data["result_file"]
     # result_summary vẫn được tính từ raw_text ban đầu!
     assert r["result_summary"]["files_n"] == 500

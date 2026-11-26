@@ -1,0 +1,135 @@
+﻿CÁCH CÀI HOOK ACCEPTANCE CHO fastbusiness-mcp
+================================================
+
+Đưa nguyên file này cho agent (Gemini, Antigravity, Cursor...) và yêu cầu:
+"Đọc file này rồi tạo hook tương tự Claude Code cho IDE của bạn."
+
+
+1. MỤC ĐÍCH
+-----------
+Agent sửa file FBO xong thì hook tự chạy acceptance (lint XML), agent không phải gọi
+MCP tool nên đỡ tốn context. Chỉ khi có lỗi thì agent mới nhận danh sách lỗi để sửa.
+
+
+2. CLAUDE CODE (đã hỗ trợ sẵn)
+------------------------------
+Chạy một lần, đổi đường dẫn theo máy, rồi khởi động lại Claude Code:
+
+    <thư mục MCP>\fastbusiness_mcp.exe install-hook
+    <thư mục MCP>\fastbusiness_mcp.exe uninstall-hook      (gỡ)
+
+Lệnh này ghi vào ~/.claude/settings.json (giữ nguyên hook khác, có sao lưu):
+
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|mcp__fastbusiness-mcp__clone_things",
+        "hooks": [
+          { "type": "command",
+            "command": "\"E:/fastbusiness_mcp/fastbusiness_mcp.exe\" hook",
+            "timeout": 30 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          { "type": "command",
+            "command": "\"E:/fastbusiness_mcp/fastbusiness_mcp.exe\" hook",
+            "timeout": 120 }
+        ]
+      }
+    ]
+  }
+}
+
+và đặt "acceptance_via_hook: true" trong <thư mục MCP>\config_path.yaml để ẩn tool
+acceptance_xml khỏi MCP.
+
+
+3. GIAO TIẾP CỦA LỆNH "fastbusiness_mcp.exe hook"
+-------------------------------------------------
+Đọc một JSON (UTF-8) từ stdin, trả tối đa một JSON ra stdout.
+
+a) Sau mỗi lần agent sửa/tạo file (chỉ ghi nhớ file, không in gì):
+
+    {"session_id":"<mã phiên>","hook_event_name":"PostToolUse","tool_name":"Edit",
+     "tool_input":{"file_path":"<đường dẫn tuyệt đối>"}}
+
+b) Khi agent kết thúc lượt (lint mọi file đã ghi nhớ của phiên):
+
+    {"session_id":"<mã phiên>","hook_event_name":"Stop"}
+
+   Kết quả:
+   - không in gì                        : không có file cần lint
+   - {"systemMessage":"..."}            : chỉ thông báo cho người dùng, không bắt sửa
+   - {"decision":"block","reason":"..."}: có lỗi, agent phải sửa tiếp theo reason
+
+session_id ở (a) và (b) phải giống nhau. Cùng một bộ lỗi chỉ trả "block" một lần.
+
+File được lint (exe tự lọc, gửi file khác vào cũng bỏ qua):
+- nằm dưới thư mục CustomerPro (ổ map như Z: được đổi về UNC);
+- ...\App_Data\Controllers\{Dir,Grid,Filter}\*.xml
+- ...\App_Data\Controllers\Options\Message.xml
+- *.aspx
+
+Lint có thể ghi vào file (thêm UTF-8 BOM, tự sửa một số lỗi đơn giản).
+
+
+4. YÊU CẦU CHO AGENT CỦA IDE KHÁC
+---------------------------------
+KHÔNG chạy "install-hook": lệnh đó chỉ cấu hình cho Claude Code.
+KHÔNG sửa exe. Làm như sau:
+
+1. Đọc tài liệu hook của đúng IDE và phiên bản đang dùng. IDE không có hook thì dừng,
+   báo người dùng tiếp tục để agent gọi tool acceptance_xml.
+2. Viết một script chuyển đổi (adapter):
+   - nhận stdin của IDE, đổi thành JSON ở mục 3;
+   - gọi "<thư mục MCP>\fastbusiness_mcp.exe" hook, đưa JSON vào stdin;
+   - đổi kết quả sang định dạng IDE hiểu. Stdout chỉ chứa JSON.
+3. Đăng ký script cho hai sự kiện: "sau khi sửa file" và "kết thúc lượt".
+   Giữ nguyên hook sẵn có, sao lưu file cấu hình trước khi sửa.
+   Timeout: 30 giây khi sửa file, 120 giây khi kết thúc lượt.
+4. Trước khi map trường, ghi stdin thật của IDE ra file log, sửa thử một file và
+   đối chiếu tên trường. Không đoán.
+5. Test theo mục 5.
+
+Gợi ý ánh xạ (theo tài liệu tại thời điểm viết, chưa chạy thử trên IDE thật):
+
+Antigravity  (~/.gemini/config/hooks.json hoặc .agents/hooks.json)
+   session_id      <- conversationId
+   file_path       <- toolCall.args.TargetFile
+   tool sửa file   :  write_to_file, replace_file_content, multi_replace_file_content
+   sự kiện         :  PostToolUse (dùng matcher), Stop
+   "block"         -> {"decision":"continue","reason":"<reason>"}
+   Dữ liệu vào không thấy trường tên sự kiện: truyền tên sự kiện qua tham số dòng lệnh
+   của adapter (khai riêng lệnh cho PostToolUse và Stop).
+
+Cursor  (~/.cursor/hooks.json hoặc <dự án>/.cursor/hooks.json)
+   session_id      <- conversation_id
+   file_path       <- xác định bằng log thật (bước 4)
+   sự kiện         :  afterFileEdit, stop
+   "block"         -> {"followup_message":"<reason>"}
+
+Gemini CLI và agent khác: tra tài liệu hook, ánh xạ theo cùng cách.
+
+
+5. TEST
+-------
+- Sửa một file XML trong App_Data\Controllers\Dir của một dự án thử, để agent kết thúc
+  lượt: adapter phải được gọi hai lần và agent nhận lỗi (nếu file có lỗi).
+- Sửa một file .txt: không có gì xảy ra.
+- File sạch: agent không bị bắt làm tiếp.
+- Hook không chạy: kiểm log của IDE, đường dẫn exe, license (key.json).
+
+
+6. CÔNG TẮC ẨN TOOL
+-------------------
+Chỉ đặt "acceptance_via_hook: true" trong config_path.yaml sau khi hook đã test đạt,
+rồi khởi động lại IDE. Công tắc áp dụng cho MỌI IDE dùng chung thư mục exe: IDE nào
+chưa có hook mà dùng chung thư mục đó sẽ mất lint. Khi đó dùng thư mục MCP riêng.
+
+Thêm vào file rules của IDE:
+"Lint XML chạy tự động qua hook khi kết thúc lượt, hook trả lỗi thì sửa."

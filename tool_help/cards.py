@@ -14,6 +14,8 @@
 Task_type map 1-1 -> (tool + mode/param mặc định). Jev chỉ chọn label;
 KHÔNG generate giá trị param.
 """
+from fastbusiness_mcp.config_paths import acceptance_via_hook
+
 from .balance_catalog import render_map as _balance_map
 
 
@@ -1240,6 +1242,23 @@ def _catalog_order() -> list[str]:
     return keys
 
 
+def _hide_acceptance() -> None:
+    """Máy chạy acceptance qua hook: giữ task_type để step kiểm tra không bị
+    route nhầm tool khác, nhưng card không gợi ý tool đã ẩn."""
+    desc = ("check/verify/acceptance/check legacy XML controllers after "
+            "edits - runs automatically, NO tool to call")
+    TASK_TYPES["acceptance_xml"] = {
+        "desc": desc,
+        "tool": None,
+        "note": "lint XML chạy tự động qua hook khi kết thúc lượt — không "
+                "cần gọi tool; hook trả lỗi thì sửa",
+    }
+    _JEV_TASK_DESCS["acceptance_xml"] = desc
+
+
+if acceptance_via_hook():
+    _hide_acceptance()
+
 TASK_TYPE_CATALOG = {k: _JEV_TASK_DESCS.get(k) or TASK_TYPES[k]["desc"]
                      for k in _catalog_order()}
 
@@ -1304,8 +1323,10 @@ TOOL_PARAM_EXAMPLES = {
 
 def card_for(task_type: str) -> dict | None:
     t = TASK_TYPES.get(task_type)
-    if t is None or t["tool"] is None:
+    if t is None:
         return None
+    if t["tool"] is None:
+        return {"tool": None, "note": t["note"]} if t.get("note") else None
     card = {"tool": t["tool"], "call": t["call"],
             "required_params": t["required"]}
     if t["pitfalls"]:

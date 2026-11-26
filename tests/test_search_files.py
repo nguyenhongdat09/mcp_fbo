@@ -264,6 +264,29 @@ def test_non_text_extensions_skipped_in_content_even_if_glob_matches(tmp_path):
     assert names["files_candidate"] == 5
 
 
+def test_files_only_pattern_filters_by_path(tmp_path):
+    root = tmp_path / "fo_proj"
+    (root / "Dir").mkdir(parents=True)
+    (root / "Grid").mkdir(parents=True)
+    for rel in ("Dir/ApprovalCategory.xml", "Grid/ApprovalCategory.xml", "Dir/Other.xml"):
+        (root / rel).write_text("<r/>", encoding="utf-8")
+
+    res = search_files(root=str(root), mode="files_only", pattern="approvalcategory")
+    assert sorted(res["files"]) == ["Dir/ApprovalCategory.xml", "Grid/ApprovalCategory.xml"]
+    assert res["files_candidate"] == 3 and res["files_matched"] == 2
+
+    res_re = search_files(root=str(root), mode="files_only", pattern=r"^Dir/", regex=True)
+    assert sorted(res_re["files"]) == ["Dir/ApprovalCategory.xml", "Dir/Other.xml"]
+
+    res_all = search_files(root=str(root), mode="files_only")
+    assert res_all["files_matched"] == 3
+    assert not any("mode='content'" in w for w in res_all["warnings"])
+
+    res_none = search_files(root=str(root), mode="files_only", pattern="ctkieuduyet")
+    assert res_none["files"] == [] and res_none["files_matched"] == 0
+    assert any("mode='content'" in w for w in res_none["warnings"])
+
+
 def test_ac_nit_sf_1_to_3_warnings_format(tmp_path):
     """AC-NIT-SF-1, SF-2, SF-3: Format warning khi truncated_reason=max_files & rỗng vs không rỗng."""
     root = tmp_path / "nit_proj"

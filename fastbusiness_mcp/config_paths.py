@@ -104,6 +104,15 @@ def resolve_config_path_local(filename: str = "config_path.yaml") -> Path | None
 resolve_config_path_xml = resolve_config_path_local
 
 
+def _is_true(value) -> bool:
+    return str(value).strip().lower() in ("true", "1", "yes", "on")
+
+
+def acceptance_via_hook() -> bool:
+    """True = máy này chạy acceptance_xml qua hook, MCP tool được ẩn."""
+    return bool(load_machine_paths().get("acceptance_via_hook"))
+
+
 def load_machine_paths(path: Path | None = None) -> dict:
     """
     Đọc cấu hình đường dẫn máy từ file YAML (mặc định config_path.yaml).
@@ -145,6 +154,10 @@ def load_machine_paths(path: Path | None = None) -> dict:
         uname_val = data.get("user_name")
         if uname_val and str(uname_val).strip():
             result["user_name"] = str(uname_val).strip()
+
+        # acceptance_via_hook (bool) — hook chạy acceptance_xml thay cho MCP tool
+        if _is_true(data.get("acceptance_via_hook")):
+            result["acceptance_via_hook"] = True
 
         return result
     except Exception as e:
