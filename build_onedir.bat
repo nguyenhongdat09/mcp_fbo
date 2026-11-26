@@ -35,6 +35,7 @@ if not exist "dist\fastbusiness_mcp\fastbusiness_mcp.exe" (
 
 REM Copy config va file batch canh exe de user tien su dung
 copy /Y config.yaml dist\fastbusiness_mcp\config.yaml >nul
+copy /Y docs\cach_cai_hook.txt dist\fastbusiness_mcp\cach_cai_hook.txt >nul
 if exist config_path.yaml (
     copy /Y config_path.yaml dist\fastbusiness_mcp\_config_path.yaml >nul
 ) else if exist config_path.yaml.example (
