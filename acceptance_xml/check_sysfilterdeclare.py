@@ -27,6 +27,13 @@ def _extract_controller(content: str, fallback: str) -> Tuple[str, int]:
     return fallback, 1
 
 
+def is_multigrid_file(abs_path: str) -> bool:
+    """File trong Controllers\\Grid có tên đuôi MultiGrid."""
+    p = Path(abs_path)
+    dir_path = str(p.parent).replace("\\", "/").lower()
+    return "controllers/grid" in dir_path and p.stem.lower().endswith("multigrid")
+
+
 def check_sysfilterdeclare(
     abs_path: str, content: str
 ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
@@ -35,12 +42,10 @@ def check_sysfilterdeclare(
     Chỉ chạy cho file .xml trong Controllers\\Grid có tên đuôi MultiGrid —
     file khác trả ([], None) ngay, không đụng DB.
     """
-    p = Path(abs_path)
-    dir_path = str(p.parent).replace("\\", "/").lower()
-    if "controllers/grid" not in dir_path or not p.stem.lower().endswith("multigrid"):
+    if not is_multigrid_file(abs_path):
         return [], None
 
-    controller, line = _extract_controller(content, p.stem)
+    controller, line = _extract_controller(content, Path(abs_path).stem)
 
     from query_database.connection import get_connection_config
     from query_database.executor import execute_query

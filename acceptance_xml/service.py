@@ -21,7 +21,8 @@ from .auto_fix import auto_fix
 from .bom import UTF8_BOM, ensure_utf8_bom, is_utf8_no_bom
 from .check_approval_registration import check_approval_registration
 from .check_information import check_information_columns
-from .check_sysfilterdeclare import check_sysfilterdeclare
+from .check_sysfilterdeclare import check_sysfilterdeclare, is_multigrid_file
+from .check_sysfilterdeclare_query import check_sysfilterdeclare_query
 from .check_legacy import check_legacy, check_message_duplicates, classify_path
 from .dir_title_case import fix_dir_title_case, is_dir_controller
 from .entity_contents import get_entity_contents
@@ -209,7 +210,12 @@ def _process_one(
             except Exception as e:
                 result["approval_check_skipped"] = str(e)
             try:
-                sf_diags, sf_skip = check_sysfilterdeclare(abs_path, content_for_check)
+                if is_multigrid_file(abs_path):
+                    sf_diags, sf_skip = check_sysfilterdeclare(abs_path, content_for_check)
+                else:
+                    sf_diags, sf_skip = check_sysfilterdeclare_query(
+                        abs_path, content_for_check, entity_contents
+                    )
                 diags += sf_diags
                 if sf_skip:
                     result["sysfilter_check_skipped"] = sf_skip
