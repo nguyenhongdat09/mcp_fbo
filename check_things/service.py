@@ -170,7 +170,7 @@ def check_entities(
 
                     if ent.get("declaredInFile") and (ent.get("line") or 0) > 0:
                         decl_file = ent["declaredInFile"]
-                        decl_line = ent["line"]
+                        decl_line = ent.get("declaredLine") or ent["line"]
                     elif (
                         decl_is_system
                         and ent.get("sourceFile")

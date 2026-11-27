@@ -38,10 +38,12 @@ def normalize_modes(mode: str | list[str] | None) -> set[str]:
 
 
 def _entity_to_content_dict(record: dict) -> dict[str, Any]:
-    content = record.get("value") or ""
-    if not content and record.get("sourceFile"):
+    content = record.get("value")
+    # value None = entity SYSTEM chưa đọc nội dung; "" = entity inline khai báo rỗng.
+    if content is None and record.get("sourceFile"):
         from .entity_resolver import read_file_content
-        content = read_file_content(record.get("sourceFile")) or ""
+        content = read_file_content(record.get("sourceFile"))
+    content = content or ""
     return {
         "name": record.get("name"),
         "found": True,
@@ -51,7 +53,9 @@ def _entity_to_content_dict(record: dict) -> dict[str, Any]:
 
 def _entity_to_path_dict(record: dict) -> dict[str, Any]:
     declared_in_file = record.get("declaredInFile") or record.get("sourceFile") or ""
-    declared_line = record.get("line") or -1
+    source_line = record.get("line") or -1
+    # Entity SYSTEM: "line" là dòng trong file nguồn, "declaredLine" là dòng khai báo.
+    declared_line = record.get("declaredLine") or source_line
     source_file = record.get("sourceFile") or ""
     
     watch_set = set()
@@ -64,7 +68,7 @@ def _entity_to_path_dict(record: dict) -> dict[str, Any]:
         "name": record.get("name"),
         "found": bool(declared_in_file),
         "source_file": source_file,
-        "line": declared_line,
+        "line": source_line,
         "declared_in_file": declared_in_file,
         "declared_line": declared_line,
         "system_file": record.get("systemUrl") or "",
@@ -242,7 +246,7 @@ def _get_xml_entities_impl(
                 "is_external": bool(ent.get("systemUrl")),
                 "system_path": ent.get("systemUrl") or None,
                 "value_preview": None if ent.get("systemUrl") else val_preview,
-                "line": ent.get("line") or -1,
+                "line": ent.get("declaredLine") or ent.get("line") or -1,
             })
             
         base_result["entity_count"] = len(entity_list)

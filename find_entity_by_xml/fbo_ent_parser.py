@@ -210,6 +210,7 @@ class FboEntParser:
                     "sourceFile": resolved_path,
                     "resolvedPath": resolved_path,
                     "line": 1,
+                    "declaredLine": line_number,
                     "text": decl,
                     "_parsed": False,  # Chưa parse — sẽ parse khi %name; được gọi
                 }
@@ -258,6 +259,7 @@ class FboEntParser:
                     "systemUrl": system_url,
                     "sourceFile": resolved_path,
                     "line": 1,  # External files start at 1
+                    "declaredLine": line_number,  # dòng khai báo <!ENTITY> trong declaredInFile
                     "declaredInFile": current_file_path,
                     "text": decl,
                 }

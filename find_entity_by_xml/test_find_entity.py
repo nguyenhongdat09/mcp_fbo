@@ -128,6 +128,32 @@ class TestGetXmlEntitiesInline:
         assert result["entity_paths"][0]["found"] is True
         assert result["entity_paths"][0]["line"] == 3
 
+    def test_external_entity_declared_line_and_empty_inline(self, tmp_path):
+        (tmp_path / "part.xml").write_text("<field name='x'/>\n", encoding="utf-8")
+        xml_file = tmp_path / "test.xml"
+        xml_file.write_text(
+            """<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE dir [
+<!ENTITY Empty "">
+
+<!ENTITY Ext SYSTEM "part.xml">
+]>
+<dir>&Ext;</dir>
+""",
+            encoding="utf-8",
+        )
+
+        result = get_xml_entities(str(xml_file), ["Empty", "Ext"], mode=["content", "path"])
+        empty, ext = result["entities"]
+        assert empty["content"] == ""
+        assert "<field name='x'/>" in ext["content"]
+        ext_path = result["entity_paths"][1]
+        assert ext_path["line"] == 1
+        assert ext_path["declared_line"] == 5
+
+        listed = get_xml_entities(str(xml_file), mode="list")
+        assert {e["name"]: e["line"] for e in listed["entities"]}["Ext"] == 5
+
     def test_list_all(self, tmp_path):
         xml_file = tmp_path / "test.xml"
         xml_file.write_text(
