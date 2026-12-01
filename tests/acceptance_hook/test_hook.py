@@ -3,6 +3,7 @@ import json
 import pytest
 
 from acceptance_hook import hook, install
+from acceptance_xml.check_view_width import check_view_dir_width
 
 
 @pytest.mark.parametrize("path, expected", [
@@ -79,6 +80,28 @@ def test_information_warning_blocks_other_warning_does_not(session):
     assert "decision" not in stop(_report("L2 W: khac"))
     edit()
     assert stop(_report('L3 W: Field "a": information="x" thiếu cột'))["decision"] == "block"
+
+
+def test_view_width_warning_blocks(session):
+    edit, stop = session
+    edit()
+    diags = check_view_dir_width('<view id="Dir">\n<item value="100, 100, 300"/>\n</view>')
+    line = f'L2 W: {diags[0]["message"]}'
+    result = stop(_report(line))
+    assert result["decision"] == "block"
+    assert line in result["reason"]
+
+
+def test_reference_key_filter_warning_blocks(session):
+    edit, stop = session
+    edit()
+    line = (
+        "L10 W: Trường ma_td1 cần được reload lại khi các trường tham chiếu đến nó (ma_vv, ma_hd) "
+        "thay đổi value nên cần setReferenceKeyFilter('ma_td1')."
+    )
+    result = stop(_report(line))
+    assert result["decision"] == "block"
+    assert "setReferenceKeyFilter('ma_td1')" in result["reason"]
 
 
 def test_failed_lint_is_retried(session):

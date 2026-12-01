@@ -20,7 +20,10 @@ from xml_fbograph.utils.any_path import resolve_any_path
 from .auto_fix import auto_fix
 from .bom import UTF8_BOM, ensure_utf8_bom, is_utf8_no_bom
 from .check_approval_registration import check_approval_registration
+from .check_filter_subtitle import check_filter_subtitle
 from .check_information import check_information_columns
+from .check_reference_key_filter import check_reference_key_filter
+from .check_width_field import check_width_field
 from .check_sysfilterdeclare import check_sysfilterdeclare, is_multigrid_file
 from .check_sysfilterdeclare_query import check_sysfilterdeclare_query
 from .check_legacy import check_legacy, check_message_duplicates, classify_path
@@ -209,6 +212,18 @@ def _process_one(
                 diags += check_approval_registration(abs_path)
             except Exception as e:
                 result["approval_check_skipped"] = str(e)
+            try:
+                diags += check_filter_subtitle(abs_path, content_for_check)
+            except Exception as e:
+                result["filter_subtitle_check_skipped"] = str(e)
+            try:
+                diags += check_width_field(abs_path, content_for_check)
+            except Exception as e:
+                result["width_field_check_skipped"] = str(e)
+            try:
+                diags += check_reference_key_filter(abs_path, content_for_check)
+            except Exception as e:
+                result["reference_key_filter_check_skipped"] = str(e)
             try:
                 if is_multigrid_file(abs_path):
                     sf_diags, sf_skip = check_sysfilterdeclare(abs_path, content_for_check)

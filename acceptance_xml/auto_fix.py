@@ -2,6 +2,10 @@
 
 1. Field numeric (Decimal/Int*) thiếu <items style="Numeric"> -> tự thêm
    ``<items style="Numeric"/>`` (Dir/Filter/Grid).
+   Field type="Boolean" thiếu <items style="CheckBox"> -> tự thêm
+   ``<items style="CheckBox"/>`` (Dir/Filter/Grid).
+   Field không có type nhưng có dataFormatString dạng danh sách (vd "1, 2", "0, 1")
+   thiếu <items style="Mask"> -> tự thêm ``<items style="Mask"/>`` (Dir/Filter/Grid).
 2. Category (Dir/Filter):
    - <category index="N"> không field nào categoryIndex="N" -> xóa category đó;
      <categories> không còn category/entity nào -> xóa luôn <categories>.
@@ -18,7 +22,7 @@ Mỗi thay đổi trả về 1 dict {action, ..., message} để agent nắm.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .check_legacy import _NUMERIC_FIELD_TYPES, expand_fields_views, get_field_tags
 
@@ -33,6 +37,11 @@ _CAT_INDEX_RE = re.compile(r'<category\b[^>]*?\bindex\s*=\s*"(-?\d+)"', re.IGNOR
 _FIELD_CAT_ATTR_RE = re.compile(r'\s+categoryIndex\s*=\s*"(-?\d+)"', re.IGNORECASE)
 _NAME_RE = re.compile(r'\bname\s*=\s*"([^"]+)"')
 _TYPE_RE = re.compile(r'\btype\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+_FORMAT_RE = re.compile(r'\bdataFormatString\s*=\s*["\']([^"\']+)["\']', re.IGNORECASE)
+_BOOLEAN_FIELD_TYPE = re.compile(r"^boolean$", re.IGNORECASE)
+_MASK_LIST_FORMAT_RE = re.compile(
+    r"^\s*(?:\*|[A-Za-z0-9]+)(?:\s*,\s*(?:\*|[A-Za-z0-9]+))+\s*$"
+)
 
 
 def _line_of(text: str, idx: int) -> int:
@@ -63,21 +72,29 @@ def _apply_edits(text: str, edits: List[Tuple[int, int, str]]) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. Numeric
+# 1. Numeric, Boolean & Mask items
 # ---------------------------------------------------------------------------
 
 
-def fix_numeric_items(text: str, eol: str = "\n", indent_unit: str = "  ") -> Tuple[str, List[dict]]:
+def _fix_field_items(
+    text: str,
+    matcher: Callable[[str], Optional[str]],
+    style: str,
+    action: str,
+    eol: str = "\n",
+    indent_unit: str = "  ",
+) -> Tuple[str, List[dict]]:
     edits: List[Tuple[int, int, str]] = []
     changes: List[dict] = []
+    items_tag = f'<items style="{style}"/>'
     for bm in _FIELDS_BLOCK_RE.finditer(text):
         base = bm.start()
         for fm in _FIELD_RE.finditer(bm.group(0)):
             block = fm.group(0)
             om = re.match(r"^<field\b[^>]*?(?:/)?>", block)
             open_tag = om.group(0) if om else block
-            tm = _TYPE_RE.search(open_tag)
-            if not tm or not _NUMERIC_FIELD_TYPES.match(tm.group(1).strip()):
+            reason = matcher(open_tag)
+            if not reason:
                 continue
             nm = _NAME_RE.search(open_tag)
             name = nm.group(1) if nm else ""
@@ -88,7 +105,7 @@ def fix_numeric_items(text: str, eol: str = "\n", indent_unit: str = "  ") -> Tu
                 child_indent = field_indent + indent_unit
                 new_open = re.sub(r"\s*/>$", ">", open_tag)
                 rep = (
-                    f'{new_open}{eol}{child_indent}<items style="Numeric"/>{eol}'
+                    f"{new_open}{eol}{child_indent}{items_tag}{eol}"
                     f"{field_indent}</field>"
                 )
                 edits.append((abs_start, abs_start + len(open_tag), rep))
@@ -103,20 +120,57 @@ def fix_numeric_items(text: str, eol: str = "\n", indent_unit: str = "  ") -> Tu
                 ls = text.rfind("\n", 0, close_abs) + 1
                 if text[ls:close_abs].strip() == "":
                     # </field> riêng dòng: chèn dòng mới ngay trước dòng đó
-                    rep = f'{child_indent}<items style="Numeric"/>{eol}'
+                    rep = f"{child_indent}{items_tag}{eol}"
                     edits.append((ls, ls, rep))
                 else:
-                    rep = f'{eol}{child_indent}<items style="Numeric"/>{eol}{field_indent}'
+                    rep = f"{eol}{child_indent}{items_tag}{eol}{field_indent}"
                     edits.append((close_abs, close_abs, rep))
             changes.append(
                 {
-                    "action": "add_numeric_items",
+                    "action": action,
                     "field": name,
                     "line": _line_of(text, abs_start),
-                    "message": f'Đã thêm <items style="Numeric"/> cho field "{name}" type="{tm.group(1)}"',
+                    "message": f'Đã thêm {items_tag} cho field "{name}" {reason}',
                 }
             )
     return _apply_edits(text, edits), changes
+
+
+def _match_type(type_re: re.Pattern) -> Callable[[str], Optional[str]]:
+    def _fn(open_tag: str) -> Optional[str]:
+        tm = _TYPE_RE.search(open_tag)
+        if not tm or not type_re.match(tm.group(1).strip()):
+            return None
+        return f'type="{tm.group(1)}"'
+
+    return _fn
+
+
+def _match_mask_format(open_tag: str) -> Optional[str]:
+    if _TYPE_RE.search(open_tag):
+        return None
+    fm = _FORMAT_RE.search(open_tag)
+    if not fm or not _MASK_LIST_FORMAT_RE.match(fm.group(1)):
+        return None
+    return f'dataFormatString="{fm.group(1)}"'
+
+
+def fix_numeric_items(text: str, eol: str = "\n", indent_unit: str = "  ") -> Tuple[str, List[dict]]:
+    return _fix_field_items(
+        text, _match_type(_NUMERIC_FIELD_TYPES), "Numeric", "add_numeric_items", eol, indent_unit
+    )
+
+
+def fix_boolean_items(text: str, eol: str = "\n", indent_unit: str = "  ") -> Tuple[str, List[dict]]:
+    return _fix_field_items(
+        text, _match_type(_BOOLEAN_FIELD_TYPE), "CheckBox", "add_checkbox_items", eol, indent_unit
+    )
+
+
+def fix_mask_items(text: str, eol: str = "\n", indent_unit: str = "  ") -> Tuple[str, List[dict]]:
+    return _fix_field_items(
+        text, _match_mask_format, "Mask", "add_mask_items", eol, indent_unit
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -219,6 +273,10 @@ def auto_fix(text: str, kind: str, entity_contents: Dict[str, str]) -> Tuple[str
     eol = "\r\n" if crlf and crlf >= text.count("\n") - crlf else "\n"
     changes: List[dict] = []
     text, ch = fix_numeric_items(text, eol)
+    changes += ch
+    text, ch = fix_boolean_items(text, eol)
+    changes += ch
+    text, ch = fix_mask_items(text, eol)
     changes += ch
     if kind == "dir_filter":
         text, ch = fix_category_index(text, entity_contents)

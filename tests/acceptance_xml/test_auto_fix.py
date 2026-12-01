@@ -1,4 +1,4 @@
-from acceptance_xml.auto_fix import auto_fix, fix_category_index, fix_numeric_items
+from acceptance_xml.auto_fix import auto_fix, fix_boolean_items, fix_category_index, fix_mask_items, fix_numeric_items
 
 
 DIR_XML = """<dir>
@@ -41,6 +41,67 @@ def test_numeric_added():
     assert text.count('<items style="Numeric"/>') == 4
     # chạy lại không thêm nữa
     assert fix_numeric_items(text)[1] == []
+
+
+def test_boolean_checkbox_added():
+    xml = """<dir>
+  <fields>
+    <field name="chon_yn" type="Boolean">
+      <header v="Chọn" e="Select"></header>
+    </field>
+    <field name="flag" type="Boolean"/>
+    <field name="da_co" type="Boolean">
+      <header v="Đã có" e="Has"></header>
+      <items style="CheckBox"/>
+    </field>
+    <field name="co_mask" type="Boolean">
+      <header v="Mask" e="Mask"></header>
+      <items style="Mask"/>
+    </field>
+  </fields>
+</dir>
+"""
+    text, ch = auto_fix(xml, "dir_filter", {})
+    names = {c["field"] for c in ch}
+    assert names == {"chon_yn", "flag"}
+    assert all(c["action"] == "add_checkbox_items" for c in ch)
+    assert '<header v="Chọn" e="Select"></header>\n      <items style="CheckBox"/>\n    </field>' in text
+    assert '<field name="flag" type="Boolean">\n      <items style="CheckBox"/>\n    </field>' in text
+    assert text.count('<items style="CheckBox"/>') == 3
+    # chạy lại không thêm nữa
+    assert fix_boolean_items(text)[1] == []
+
+
+def test_mask_items_added_for_list_format_without_type():
+    xml = """<dir>
+  <fields>
+    <field name="chep_de" clientDefault="2" dataFormatString="1, 2" align="right">
+      <header v="Chép đè" e="Overwrite"></header>
+      <footer v="1 - Có, 2 - Không" e="1 - Yes, 2 - No"/>
+    </field>
+    <field name="loai" dataFormatString="*, 1, 2"/>
+    <field name="da_co" dataFormatString="1, 2">
+      <header v="Đã có" e="Has"/>
+      <items style="Mask"/>
+    </field>
+    <field name="co_type" type="String" dataFormatString="1, 2">
+      <header v="Có type" e="Typed"/>
+    </field>
+    <field name="upper" dataFormatString="@upperCaseFormat">
+      <header v="Upper" e="Upper"/>
+    </field>
+  </fields>
+</dir>
+"""
+    text, ch = auto_fix(xml, "dir_filter", {})
+    names = {c["field"] for c in ch}
+    assert names == {"chep_de", "loai"}
+    assert all(c["action"] == "add_mask_items" for c in ch)
+    assert '<footer v="1 - Có, 2 - Không" e="1 - Yes, 2 - No"/>\n      <items style="Mask"/>\n    </field>' in text
+    assert '<field name="loai" dataFormatString="*, 1, 2">\n      <items style="Mask"/>\n    </field>' in text
+    assert text.count('<items style="Mask"/>') == 3
+    # chạy lại không thêm nữa
+    assert fix_mask_items(text)[1] == []
 
 
 def test_category_fix():
