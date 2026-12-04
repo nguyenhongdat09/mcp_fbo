@@ -400,3 +400,120 @@ def test_acceptance_xml_end_to_end(tmp_path: Path):
         and "/fbo-ui-design-view-field" in d["message"]
         for d in diags
     )
+
+
+def test_ky_nam_without_dataformat_warns_and_autofixes(tmp_path: Path):
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<dir id="1" xmlns="urn:schemas-fast-com:data-dir">
+  <title v="cập nhật chi phí" e="Update Cost"/>
+  <fields>
+    <field name="ky" type="Int32" allowNulls="false">
+      <header v="Kỳ" e="Period"></header>
+      <items style="Numeric"/>
+    </field>
+    <field name="nam" type="Decimal" allowNulls="false">
+      <header v="Năm" e="Year"></header>
+      <items style="Numeric"/>
+    </field>
+  </fields>
+  <views>
+    <view id="Dir">
+      <item value="120, 100, 330"/>
+      <item value="110: [ky].Label, [ky]"/>
+      <item value="110: [nam].Label, [nam]"/>
+    </view>
+  </views>
+</dir>
+"""
+    p = _write_ctrl(tmp_path, "Dir", "zckynam", xml)
+    # Gọi trực tiếp check_width_field (chưa auto_fix) vẫn báo lỗi width cho cả ky và nam
+    direct_diags = check_width_field(str(p), xml)
+    assert len(direct_diags) == 2
+    assert "[ky]" in direct_diags[0]["message"] and "thừa 400" in direct_diags[0]["message"]
+    assert "[nam]" in direct_diags[1]["message"] and "thừa 330" in direct_diags[1]["message"]
+
+    # Gọi qua acceptance_xml: tự thêm dataFormatString="#0"/"###0" lên file và báo warning width
+    res = acceptance_xml(str(p), format=False)
+    r0 = res["results"][0]
+    assert len(r0.get("auto_fixed", [])) == 2
+    updated = p.read_text(encoding="utf-8-sig")
+    assert 'name="ky" type="Int32" allowNulls="false" dataFormatString="#0"' in updated
+    assert 'name="nam" type="Decimal" allowNulls="false" dataFormatString="###0"' in updated
+    diags = r0["diagnostics"]
+    assert any("[ky]" in d["message"] and "thừa 400" in d["message"] for d in diags)
+    assert any("[nam]" in d["message"] and "thừa 330" in d["message"] for d in diags)
+
+
+def test_int32_field_width_under_100_warns(tmp_path: Path):
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<dir id="1" xmlns="urn:schemas-fast-com:data-dir">
+  <fields>
+    <field name="so_ngay_hep" type="Int32">
+      <header v="Số ngày hẹp" e="Days Narrow"/>
+      <items style="Numeric"/>
+    </field>
+    <field name="so_ngay_ok" type="Int32">
+      <header v="Số ngày ok" e="Days OK"/>
+      <items style="Numeric"/>
+    </field>
+  </fields>
+  <views>
+    <view id="Dir">
+      <item value="120, 30, 70, 100, 100, 130"/>
+      <item value="11---: [so_ngay_hep].Label, [so_ngay_hep]"/>
+      <item value="110--: [so_ngay_ok].Label, [so_ngay_ok]"/>
+    </view>
+  </views>
+</dir>
+"""
+    p = _write_ctrl(tmp_path, "Dir", "zcint32", xml)
+    diags = check_width_field(str(p), xml)
+    assert len(diags) == 1
+    assert "[so_ngay_hep]" in diags[0]["message"]
+    assert "< 100" in diags[0]["message"]
+
+
+def test_autocomplete_width_range_100_to_200(tmp_path: Path):
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<dir id="1" type="Report" xmlns="urn:schemas-fast-com:data-dir">
+  <fields>
+    <field name="ma_hep">
+      <header v="Mã hẹp" e="Narrow"/>
+      <items style="AutoComplete" controller="Customer" reference="ten_kh%l" key="status = '1'" check="1 = 1"/>
+    </field>
+    <field name="ma_ok_100">
+      <header v="Mã 100" e="Code 100"/>
+      <items style="AutoComplete" controller="Customer" reference="ten_kh%l" key="status = '1'" check="1 = 1"/>
+    </field>
+    <field name="ma_ok_200">
+      <header v="Mã 200" e="Code 200"/>
+      <items style="AutoComplete" controller="Customer" reference="ten_kh%l" key="status = '1'" check="1 = 1"/>
+    </field>
+    <field name="ma_rong">
+      <header v="Mã rộng" e="Wide"/>
+      <items style="AutoComplete" controller="Customer" reference="ten_kh%l" key="status = '1'" check="1 = 1"/>
+    </field>
+  </fields>
+  <views>
+    <view id="Dir">
+      <item value="120, 30, 70, 100, 100, 130"/>
+      <item value="11----: [ma_hep].Label, [ma_hep]"/>
+      <item value="110---: [ma_ok_100].Label, [ma_ok_100]"/>
+      <item value="1100--: [ma_ok_200].Label, [ma_ok_200]"/>
+      <item value="11000-: [ma_rong].Label, [ma_rong]"/>
+    </view>
+  </views>
+</dir>
+"""
+    p = _write_ctrl(tmp_path, "Filter", "zcautocomplete", xml)
+    diags = check_width_field(str(p), xml)
+    assert len(diags) == 2
+    assert "[ma_hep]" in diags[0]["message"]
+    assert "30" in diags[0]["message"]
+    assert "< 100" in diags[0]["message"]
+    assert 'items style="AutoComplete"' in diags[0]["message"]
+    assert "[ma_rong]" in diags[1]["message"]
+    assert "300" in diags[1]["message"]
+    assert "> 200" in diags[1]["message"]
+    assert 'items style="AutoComplete"' in diags[1]["message"]
+    assert all("/fbo-ui-design-view-field" in d["message"] for d in diags)

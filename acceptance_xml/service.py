@@ -22,6 +22,8 @@ from .bom import UTF8_BOM, ensure_utf8_bom, is_utf8_no_bom
 from .check_approval_registration import check_approval_registration
 from .check_filter_subtitle import check_filter_subtitle
 from .check_information import check_information_columns
+from .check_missing_script import check_missing_script
+from .check_reference_field import check_reference_field
 from .check_reference_key_filter import check_reference_key_filter
 from .check_width_field import check_width_field
 from .check_sysfilterdeclare import check_sysfilterdeclare, is_multigrid_file
@@ -224,6 +226,14 @@ def _process_one(
                 diags += check_reference_key_filter(abs_path, content_for_check)
             except Exception as e:
                 result["reference_key_filter_check_skipped"] = str(e)
+            try:
+                diags += check_reference_field(abs_path, content_for_check)
+            except Exception as e:
+                result["reference_field_check_skipped"] = str(e)
+            try:
+                diags += check_missing_script(abs_path, content_for_check)
+            except Exception as e:
+                result["missing_script_check_skipped"] = str(e)
             try:
                 if is_multigrid_file(abs_path):
                     sf_diags, sf_skip = check_sysfilterdeclare(abs_path, content_for_check)

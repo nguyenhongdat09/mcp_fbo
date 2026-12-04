@@ -292,11 +292,11 @@ def search_files(
     warnings: List[str] = []
     regex_hint = False
     mode_norm = (mode or "content").strip().lower()
-    if mode_norm not in {"content", "definition", "files_only", "references"}:
+    if mode_norm not in {"content", "definition", "files_only", "references", "pages"}:
         return {
             "success": False,
             "error_code": "invalid_mode",
-            "message": "mode phai la 'content', 'definition', 'files_only' hoac 'references'",
+            "message": "mode phai la 'content', 'definition', 'files_only', 'references' hoac 'pages'",
             "warnings": warnings,
         }
 
@@ -335,6 +335,23 @@ def search_files(
         root_path = single_file.parent
     else:
         root_path = Path(resolved.abs_path)
+
+    if mode_norm == "pages":
+        from .page_lookup import search_pages
+
+        return _ctx(
+            search_pages(
+                root_path=root_path,
+                project_root=resolved.project_root,
+                query=pattern or symbol,
+                regex=regex,
+                case_sensitive=case_sensitive,
+                max_results=max_total_matches,
+                time_budget_seconds=time_budget_seconds,
+                max_workers=_read_worker_count(),
+                warnings=warnings,
+            )
+        )
 
     if mode_norm == "content" and not pattern:
         return _ctx({

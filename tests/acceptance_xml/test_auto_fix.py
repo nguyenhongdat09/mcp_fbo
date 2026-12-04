@@ -1,4 +1,13 @@
-from acceptance_xml.auto_fix import auto_fix, fix_boolean_items, fix_category_index, fix_mask_items, fix_numeric_items
+from acceptance_xml.auto_fix import (
+    auto_fix,
+    fix_boolean_items,
+    fix_category_index,
+    fix_field_width,
+    fix_mask_items,
+    fix_numeric_items,
+    fix_period_year_format,
+    fix_readonly_to_disabled,
+)
 
 
 DIR_XML = """<dir>
@@ -177,3 +186,133 @@ def test_compact_formatter():
             {"file": r"Grid\A.xml", "status": "ok"},
         ],
     }
+
+
+def test_period_year_format_added():
+    xml = """<dir>
+  <fields>
+    <field name="ky" isPrimaryKey="true" type="Int32" allowNulls="false">
+      <header v="Kỳ" e="Period"></header>
+      <items style="Numeric"/>
+    </field>
+    <field name="nam" isPrimaryKey="true" type="Decimal" allowNulls="false">
+      <header v="Năm" e="Year"></header>
+      <items style="Numeric"/>
+    </field>
+    <field name="so_luong" type="Int32">
+      <header v="Số lượng" e="Qty"></header>
+      <items style="Numeric"/>
+    </field>
+    <field name="ky_co_san" type="Int32" dataFormatString="#0">
+      <header v="Kỳ" e="Period"></header>
+      <items style="Numeric"/>
+    </field>
+  </fields>
+</dir>
+"""
+    text, ch = auto_fix(xml, "dir_filter", {})
+    assert [(c["action"], c["field"], c["dataFormatString"]) for c in ch] == [
+        ("add_period_year_format", "ky", "#0"),
+        ("add_period_year_format", "nam", "###0"),
+    ]
+    assert '<field name="ky" isPrimaryKey="true" type="Int32" allowNulls="false" dataFormatString="#0">' in text
+    assert '<field name="nam" isPrimaryKey="true" type="Decimal" allowNulls="false" dataFormatString="###0">' in text
+    # chạy lại không thêm nữa
+    assert fix_period_year_format(text)[1] == []
+
+
+def test_period_format_added_for_thang_header():
+    xml = """<dir>
+  <fields>
+    <field name="ky" type="Decimal">
+      <header v="Tháng" e="Month"/>
+      <items style="Numeric"/>
+    </field>
+  </fields>
+</dir>
+"""
+    text, ch = fix_period_year_format(xml)
+    assert len(ch) == 1
+    assert ch[0]["dataFormatString"] == "#0"
+    assert '<field name="ky" type="Decimal" dataFormatString="#0">' in text
+
+
+def test_readonly_replaced_with_disabled_in_dir_filter():
+    xml = """<dir>
+  <fields>
+    <field name="tk_dc" clientDefault="Default" categoryIndex="1" readOnly="true">
+      <header v="TK đối ứng" e="Ref. Account"/>
+    </field>
+    <field name="ma_kh" external="false" readOnly="true"/>
+    <field name="ten_kh" external="true" readOnly="true"/>
+    <field name="ghi_chu" readOnly="false"/>
+    <field name="da_disabled" disabled="true" readOnly="true"/>
+  </fields>
+</dir>
+"""
+    text, ch = auto_fix(xml, "dir_filter", {})
+    assert [(c["action"], c["field"]) for c in ch] == [
+        ("replace_readonly_with_disabled", "tk_dc"),
+        ("replace_readonly_with_disabled", "ma_kh"),
+        ("replace_readonly_with_disabled", "da_disabled"),
+    ]
+    assert '<field name="tk_dc" clientDefault="Default" categoryIndex="1" disabled="true">' in text
+    assert '<field name="ma_kh" external="false" disabled="true"/>' in text
+    assert '<field name="ten_kh" external="true" readOnly="true"/>' in text
+    assert '<field name="ghi_chu" readOnly="false"/>' in text
+    assert '<field name="da_disabled" disabled="true"/>' in text
+    # chạy lại không sửa thêm
+    assert fix_readonly_to_disabled(text)[1] == []
+
+
+def test_readonly_not_replaced_in_grid():
+    xml = """<grid>
+  <fields>
+    <field name="tk_dc" readOnly="true"/>
+    <field name="ma_kh" external="false" readOnly="true"/>
+  </fields>
+</grid>
+"""
+    text, ch = auto_fix(xml, "grid", {})
+    assert ch == []
+    assert text == xml
+
+
+def test_field_width_removed_in_dir_filter():
+    xml = """<dir>
+  <fields>
+    <field name="ma_phi" isPrimaryKey="true" width="80" clientDefault="Default">
+      <header v="Mã phí" e="Expense"></header>
+    </field>
+    <field name="ten_tk%l" readOnly="true" external="true" clientDefault="Default" defaultValue="''" inactivate="true"  width="0">
+      <header v="" e=""></header>
+    </field>
+    <field name="ghi_chu" width='120'/>
+  </fields>
+</dir>
+"""
+    text, ch = auto_fix(xml, "dir_filter", {})
+    assert [(c["action"], c["field"], c["width"]) for c in ch] == [
+        ("remove_field_width", "ma_phi", "80"),
+        ("remove_field_width", "ten_tk%l", "0"),
+        ("remove_field_width", "ghi_chu", "120"),
+    ]
+    assert 'width=' not in text
+    assert '<field name="ma_phi" isPrimaryKey="true" clientDefault="Default">' in text
+    assert '<field name="ten_tk%l" readOnly="true" external="true" clientDefault="Default" defaultValue="\'\'" inactivate="true">' in text
+    assert '<field name="ghi_chu"/>' in text
+    # chạy lại không sửa thêm
+    assert fix_field_width(text)[1] == []
+
+
+def test_field_width_kept_in_grid():
+    xml = """<grid>
+  <fields>
+    <field name="ma_phi" width="80"/>
+    <field name="ten_phi%l" external="true" width="0"/>
+  </fields>
+</grid>
+"""
+    text, ch = auto_fix(xml, "grid", {})
+    assert ch == []
+    assert text == xml

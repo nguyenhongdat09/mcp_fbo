@@ -113,11 +113,8 @@ class WebConfigLoader:
 
     @staticmethod
     def _resolve_app_name(raw: str | None) -> str:
-        """App=%UserID trong Web.config là placeholder runtime FBO — MCP dùng FSD."""
-        value = (raw or "").strip()
-        if not value or "%" in value:
-            return "FSD"
-        return value
+        """MCP luôn dùng Application Name = FSD Profiler."""
+        return "FSD Profiler"
 
     @staticmethod
     def parse_connection_string(connection_string: str) -> dict[str, str]:

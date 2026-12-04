@@ -183,3 +183,64 @@ def test_integration_with_acceptance_xml_service(tmp_path: Path):
     file_res = res["results"][0]
     msgs = [d["message"] for d in file_res["diagnostics"]]
     assert any("setReferenceKeyFilter('ma_vv')" in m for m in msgs)
+
+
+def test_hidden_referenced_field_ignored(tmp_path: Path):
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<dir id="1" type="Report" xmlns="urn:schemas-fast-com:data-dir">
+  <fields>
+    <field name="form" categoryIndex="1">
+      <header v="Mẫu báo cáo" e="Report Form"></header>
+      <items style="AutoComplete" controller="ReportForm" reference="ten_form%l" key="ma_maubc = '{$%c[ma_maubc]}'" check="ma_maubc = '{$%c[ma_maubc]}'"/>
+    </field>
+    <field name="ma_maubc" isPrimaryKey="true" categoryIndex="1" allowNulls="false" defaultValue="'zctmutdtxtt'" clientDefault="'zctmutdtxtt'" hidden="true" readOnly="true">
+      <header v="Mã mẫu báo cáo" e="Report Code"></header>
+    </field>
+  </fields>
+</dir>
+"""
+    p = _write_ctrl(tmp_path, "Filter", "zctmutdtxtt", xml)
+    assert check_reference_key_filter(str(p), xml) == []
+
+
+def test_hidden_and_visible_ref_fields_only_warns_visible(tmp_path: Path):
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<dir id="1" type="Report" xmlns="urn:schemas-fast-com:data-dir">
+  <fields>
+    <field name="ma_maubc" hidden="true" readOnly="true">
+      <header v="Mã mẫu báo cáo" e="Report Code"></header>
+    </field>
+    <field name="ma_hd">
+      <header v="Mã hợp đồng" e="Contract"></header>
+    </field>
+    <field name="form">
+      <header v="Mẫu báo cáo" e="Report Form"></header>
+      <items style="AutoComplete" controller="ReportForm" key="ma_maubc = '{$%c[ma_maubc]}' and ma_hd = '{$%c[ma_hd]}'" check="1 = 1"/>
+    </field>
+  </fields>
+</dir>
+"""
+    p = _write_ctrl(tmp_path, "Filter", "zcmixedhidden", xml)
+    diags = check_reference_key_filter(str(p), xml)
+    assert len(diags) == 1
+    msg = diags[0]["message"]
+    assert "(ma_hd)" in msg
+    assert "ma_maubc" not in msg
+
+
+def test_hidden_main_field_ignored(tmp_path: Path):
+    xml = """<?xml version="1.0" encoding="utf-8"?>
+<dir id="1" type="Report" xmlns="urn:schemas-fast-com:data-dir">
+  <fields>
+    <field name="ma_hd">
+      <header v="Mã hợp đồng" e="Contract"></header>
+    </field>
+    <field name="ma_vv" hidden="true">
+      <header v="Mã dự án" e="Project"></header>
+      <items style="AutoComplete" controller="Job" key="ma_hd = '{$%c[ma_hd]}'" check="1 = 1"/>
+    </field>
+  </fields>
+</dir>
+"""
+    p = _write_ctrl(tmp_path, "Filter", "zchiddenmain", xml)
+    assert check_reference_key_filter(str(p), xml) == []

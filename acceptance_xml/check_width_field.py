@@ -8,6 +8,7 @@
   - dataFormatString="###0"            -> dạng năm, bắt buộc = 100 (thiếu/thừa đều cảnh báo)
   - dataFormatString="@datetimeFormat" -> dạng ngày, bắt buộc = 100 (thiếu/thừa đều cảnh báo)
   - <items style="Lookup" .../>        -> cảnh báo nếu độ rộng < 450
+  - <items style="AutoComplete" .../>  -> độ rộng 100..200 (cảnh báo nếu < 100 hoặc > 200)
   - <items style="Mask"/> / <items style="CheckBox"/> / type="Boolean"
                                        -> mặc định = 30, cảnh báo nếu độ rộng > 30
   - Field thường (ngoài các case trên) -> cảnh báo nếu độ rộng < 100
@@ -53,16 +54,19 @@ _EXACT_FORMAT_RULES: Dict[str, Tuple[int, str]] = {
 }
 
 _LOOKUP_MIN_WIDTH = 450
+_AUTOCOMPLETE_MIN_WIDTH = 100
+_AUTOCOMPLETE_MAX_WIDTH = 200
 _COMPACT_MAX_WIDTH = 30
 _DEFAULT_MIN_WIDTH = 100
 
 
 @dataclass(frozen=True)
 class _FieldRule:
-    kind: str  # "exact" | "min" | "max" | "min_default"
+    kind: str  # "exact" | "min" | "max" | "range" | "min_default"
     target_width: int
     desc: str
     category_index: Optional[int]
+    max_width: Optional[int] = None
 
 
 def _get_attr(tag: str, name: str) -> Optional[str]:
@@ -119,6 +123,8 @@ def _collect_field_rules(flat_clean: str) -> Dict[str, _FieldRule]:
 
             # 1) dataFormatString exact rules (#0, ###0, @datetimeFormat)
             fmt = _get_attr(open_tag, "dataFormatString")
+            field_type = (_get_attr(open_tag, "type") or "").strip()
+            field_type_low = field_type.lower()
             if fmt and fmt.strip().lower() in _EXACT_FORMAT_RULES:
                 req_w, label = _EXACT_FORMAT_RULES[fmt.strip().lower()]
                 rules[field_name] = _FieldRule(
@@ -128,6 +134,27 @@ def _collect_field_rules(flat_clean: str) -> Dict[str, _FieldRule]:
                     category_index=cat_idx,
                 )
                 continue
+
+            # 1b) Field ky (Kỳ/Tháng) hoặc nam (Năm) có type Int32/Decimal nhưng chưa khai dataFormatString
+            if not fmt and field_type_low in ("int32", "decimal") and field_name.lower() in ("ky", "nam"):
+                hm = _HEADER_TAG_RE.search(block)
+                hv = (_get_attr(hm.group(0), "v") or "").strip().lower() if hm else ""
+                if field_name.lower() == "ky" and hv in ("kỳ", "tháng"):
+                    rules[field_name] = _FieldRule(
+                        kind="exact",
+                        target_width=30,
+                        desc='dạng kỳ, dataFormatString="#0"',
+                        category_index=cat_idx,
+                    )
+                    continue
+                if field_name.lower() == "nam" and hv == "năm":
+                    rules[field_name] = _FieldRule(
+                        kind="exact",
+                        target_width=100,
+                        desc='dạng năm, dataFormatString="###0"',
+                        category_index=cat_idx,
+                    )
+                    continue
 
             # 2) <items style="...">
             style_m = _ITEMS_STYLE_RE.search(block)
@@ -147,9 +174,28 @@ def _collect_field_rules(flat_clean: str) -> Dict[str, _FieldRule]:
                 )
                 continue
 
+            if item_style_low == "autocomplete":
+                rules[field_name] = _FieldRule(
+                    kind="range",
+                    target_width=_AUTOCOMPLETE_MIN_WIDTH,
+                    max_width=_AUTOCOMPLETE_MAX_WIDTH,
+                    desc='items style="AutoComplete"',
+                    category_index=cat_idx,
+                )
+                continue
+
+            # 2b) type="Int32" (ngoài kỳ/năm/#0/###0/Lookup) -> bắt buộc >= 100 (< 100 cảnh báo)
+            if field_type_low == "int32":
+                rules[field_name] = _FieldRule(
+                    kind="min_default",
+                    target_width=_DEFAULT_MIN_WIDTH,
+                    desc='type="Int32"',
+                    category_index=cat_idx,
+                )
+                continue
+
             # 3) Mask / CheckBox / type="Boolean"
             # Riêng Mask có dataFormatString="@upperCaseFormat" -> check >= 100 như field thường
-            field_type = (_get_attr(open_tag, "type") or "").strip()
             fmt_low = (fmt or "").strip().lower()
             if item_style_low == "mask" and fmt_low == "@uppercaseformat":
                 rules[field_name] = _FieldRule(
@@ -262,6 +308,23 @@ def _format_violation(field_name: str, rule: _FieldRule, actual_w: int) -> Optio
             f"quá dài so với định dạng của field "
             f"(dùng /fbo-ui-design-view-field để thiết kế lại)"
         )
+    if rule.kind == "range":
+        max_w = rule.max_width if rule.max_width is not None else rule.target_width
+        if actual_w < rule.target_width:
+            return (
+                f'Field [{field_name}] ({rule.desc}) '
+                f'trong <view id="Dir"> có độ rộng {actual_w} (< {rule.target_width}, cho phép {rule.target_width}..{max_w}) — '
+                f"quá hẹp, cần khai báo rộng hơn "
+                f"(dùng /fbo-ui-design-view-field để thiết kế lại)"
+            )
+        if actual_w > max_w:
+            return (
+                f'Field [{field_name}] ({rule.desc}) '
+                f'trong <view id="Dir"> có độ rộng {actual_w} (> {max_w}, cho phép {rule.target_width}..{max_w}) — '
+                f"quá dài so với định dạng của field "
+                f"(dùng /fbo-ui-design-view-field để thiết kế lại)"
+            )
+        return None
     if rule.kind == "min_default":
         if actual_w >= rule.target_width:
             return None

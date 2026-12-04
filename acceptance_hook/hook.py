@@ -116,13 +116,12 @@ def run_lint(files: List[str]) -> Dict[str, Any]:
 
 
 def problems(report: Dict[str, Any]) -> List[str]:
-    """Chỉ giữ error, cảnh báo thiếu cột trong information, thiếu độ rộng view Dir và thiếu setReferenceKeyFilter."""
+    """Giữ mọi error và warning."""
     lines: List[str] = []
     for result in report.get("results") or []:
         diags = [
             d for d in result.get("diagnostics") or []
-            if re.match(r"L\S+ E:", d)
-            or re.match(r"L\S+ W:.*(information=|Độ rộng đoạn|setReferenceKeyFilter)", d)
+            if re.match(r"L\S+ [EW]:", d)
         ]
         failed = result.get("status") == "error" and result.get("message")
         if not diags and not failed:

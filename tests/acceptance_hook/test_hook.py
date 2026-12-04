@@ -68,16 +68,16 @@ def test_same_errors_block_only_once(session):
     first = stop(_report("L1 E: loi", "L2 W: khac"))
     assert first["decision"] == "block"
     assert "L1 E: loi" in first["reason"]
-    assert "L2 W" not in first["reason"]
-    assert stop(_report("L1 E: loi")) is None
+    assert "L2 W: khac" in first["reason"]
+    assert stop(_report("L1 E: loi", "L2 W: khac")) is None
     edit()
-    assert "decision" not in stop(_report("L1 E: loi"))
+    assert "decision" not in stop(_report("L1 E: loi", "L2 W: khac"))
 
 
-def test_information_warning_blocks_other_warning_does_not(session):
+def test_any_warning_blocks(session):
     edit, stop = session
     edit()
-    assert "decision" not in stop(_report("L2 W: khac"))
+    assert stop(_report("L2 W: khac"))["decision"] == "block"
     edit()
     assert stop(_report('L3 W: Field "a": information="x" thiếu cột'))["decision"] == "block"
 
@@ -102,6 +102,19 @@ def test_reference_key_filter_warning_blocks(session):
     result = stop(_report(line))
     assert result["decision"] == "block"
     assert "setReferenceKeyFilter('ma_td1')" in result["reason"]
+
+
+def test_missing_script_warning_blocks(session):
+    edit, stop = session
+    edit()
+    line = (
+        "L2 W: File Dir chưa khai báo thẻ <script>. "
+        'Theo chuẩn FBO, luôn phải khai báo <command event="Loading">, <command event="Closing"> '
+        "và thẻ <script>.\n<script></script>"
+    )
+    result = stop(_report(line))
+    assert result["decision"] == "block"
+    assert "chưa khai báo thẻ <script>" in result["reason"]
 
 
 def test_failed_lint_is_retried(session):

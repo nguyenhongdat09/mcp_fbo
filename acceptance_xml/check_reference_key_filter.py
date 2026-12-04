@@ -3,7 +3,8 @@
 Áp dụng cho Controllers\\Filter và Controllers\\Dir:
 - Flat toàn bộ entity bằng find_entity_by_xml.facade.expand_entity_refs trước khi đọc.
 - Dò vào <items style="AutoComplete" .../> hoặc <items style="Lookup" .../> trong mỗi <field>.
-- Bóc thuộc tính key và check, nhận diện pattern {$%c[field_ref]} (bỏ qua self-reference).
+- Bóc thuộc tính key và check, nhận diện pattern {$%c[field_ref]} (bỏ qua self-reference và field có hidden="true").
+- Nếu field chính có hidden="true" thì cũng bỏ qua.
 - Nếu có, kiểm tra trong toàn bộ XML đã flat (đã bỏ comment XML) xem có gọi
   setReferenceKeyFilter('<field_chinh>') hay chưa.
 - Nếu thiếu: trả warning kèm hướng dẫn khai báo hàm onChange gọi setReferenceKeyFilter.
@@ -117,6 +118,9 @@ def check_reference_key_filter(abs_path: str, content: str) -> List[Dict[str, An
     line_count = len(content.split("\n"))
     checked_fields: set[str] = set()
 
+    parsed_fields: List[tuple[str, str]] = []
+    hidden_fields: set[str] = set()
+
     for fb in _FIELDS_BLOCK_RE.finditer(flat_clean):
         for fm in _FIELD_BLOCK_RE.finditer(fb.group(1)):
             block = fm.group(0)
@@ -126,20 +130,28 @@ def check_reference_key_filter(abs_path: str, content: str) -> List[Dict[str, An
             name = (_get_attr(open_tag, "name") or "").strip()
             if not name:
                 continue
-            name_low = name.lower()
-            if name_low in checked_fields:
-                continue
+            if (_get_attr(open_tag, "hidden") or "").strip().lower() == "true":
+                hidden_fields.add(name.lower())
+            parsed_fields.append((name, block))
 
-            ref_fields = _extract_ref_fields(block, name)
-            if not ref_fields:
-                continue
+    for name, block in parsed_fields:
+        name_low = name.lower()
+        if name_low in checked_fields or name_low in hidden_fields:
+            continue
 
-            checked_fields.add(name_low)
-            if _has_set_reference_key_filter(flat_clean, name):
-                continue
+        ref_fields = [
+            ref for ref in _extract_ref_fields(block, name)
+            if ref.lower() not in hidden_fields
+        ]
+        if not ref_fields:
+            continue
 
-            line_num = _find_field_line(content, name, line_at)
-            msg = _build_warning_message(name, ref_fields)
-            diagnostics.append(_set_diag(line_num, msg, line_count, SEV_WARNING))
+        checked_fields.add(name_low)
+        if _has_set_reference_key_filter(flat_clean, name):
+            continue
+
+        line_num = _find_field_line(content, name, line_at)
+        msg = _build_warning_message(name, ref_fields)
+        diagnostics.append(_set_diag(line_num, msg, line_count, SEV_WARNING))
 
     return diagnostics

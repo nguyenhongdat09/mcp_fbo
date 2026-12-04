@@ -17,6 +17,8 @@ ODBC_DRIVERS = (
     "SQL Server Native Client 11.0",
     "SQL Server",
 )
+_RESOLVED_DRIVER: str | None = None
+_RPC_EXEC_SQL = "{CALL sp_executesql(?)}"
 
 
 def _format_pyodbc_message(item: object) -> str | None:
@@ -75,43 +77,56 @@ def _is_driver_missing_error(exc: Exception) -> bool:
     return "im002" in msg or "data source name not found" in msg or "no default driver" in msg
 
 
-def _build_connection_string(parsed: dict[str, str]) -> str:
+def _make_connection_string(parsed: dict[str, str], driver: str) -> str:
     server = parsed.get("server", "")
     database = parsed.get("database", "")
     user = parsed.get("user", "")
     password = parsed.get("password", "")
-    # Web.config thường có App=%UserID (placeholder FBO) — không dùng nguyên chữ cho Profiler.
-    raw_app = (parsed.get("app_name") or "").strip()
-    app_name = "FSD" if (not raw_app or "%" in raw_app) else raw_app
+    app_name = "FSD Profiler"
 
     if not server or not database:
         raise ValueError("Connection thiếu server hoặc database")
 
+    parts = [
+        f"DRIVER={{{driver}}}",
+        f"SERVER={server}",
+        f"DATABASE={database}",
+        f"APP={app_name}",
+        "TrustServerCertificate=yes",
+        "Encrypt=no",
+    ]
+    if user:
+        parts.extend([f"UID={user}", f"PWD={password}"])
+    else:
+        parts.append("Trusted_Connection=yes")
+
+    return ";".join(parts) + ";"
+
+
+def _open_connection(parsed: dict[str, str], timeout: int = 30) -> Any:
+    """Mở kết nối pyodbc trực tiếp (cache driver dùng được, không mở conn test thừa)."""
+    global _RESOLVED_DRIVER
+    import pyodbc
+
+    database = parsed.get("database", "")
+    drivers = (
+        (_RESOLVED_DRIVER, *(d for d in ODBC_DRIVERS if d != _RESOLVED_DRIVER))
+        if _RESOLVED_DRIVER
+        else ODBC_DRIVERS
+    )
+
     last_error: Exception | None = None
-    for driver in ODBC_DRIVERS:
-        parts = [
-            f"DRIVER={{{driver}}}",
-            f"SERVER={server}",
-            f"DATABASE={database}",
-            f"APP={app_name}",
-            "TrustServerCertificate=yes",
-            "Encrypt=no",
-        ]
-        if user:
-            parts.extend([f"UID={user}", f"PWD={password}"])
-        else:
-            parts.append("Trusted_Connection=yes")
-
-        conn_str = ";".join(parts) + ";"
+    for driver in drivers:
+        conn_str = _make_connection_string(parsed, driver)
         try:
-            import pyodbc
-
-            conn = pyodbc.connect(conn_str, timeout=5)
-            conn.close()
-            return conn_str
+            conn = pyodbc.connect(conn_str, timeout=timeout)
+            _RESOLVED_DRIVER = driver
+            return conn
         except Exception as exc:
             last_error = exc
             if _is_driver_missing_error(exc):
+                if _RESOLVED_DRIVER == driver:
+                    _RESOLVED_DRIVER = None
                 continue
             raise ConnectionError(
                 f"Không kết nối được SQL Server (database '{database}'): {format_pyodbc_error(exc)}"
@@ -122,29 +137,39 @@ def _build_connection_string(parsed: dict[str, str]) -> str:
     )
 
 
+def _build_connection_string(parsed: dict[str, str]) -> str:
+    conn = _open_connection(parsed, timeout=5)
+    conn.close()
+    assert _RESOLVED_DRIVER is not None
+    return _make_connection_string(parsed, _RESOLVED_DRIVER)
+
+
 def execute_query(
     parsed: dict[str, str],
     query: str,
     max_rows: int = DEFAULT_MAX_ROWS,
     params: tuple | list | None = None,
 ) -> dict[str, Any]:
-    """Chạy SQL query và trả về kết quả. ``params`` → parameterized execute (pyodbc '?')."""
-    import pyodbc
+    """Chạy SQL query qua RPC (sp_executesql) và trả về kết quả.
 
+    - Có ``params`` → parameterized execute ``cursor.execute(query, *params)`` (ODBC gửi RPC).
+    - Không có ``params`` → ``cursor.execute("{CALL sp_executesql(?)}", query)`` để gửi
+      TDS RPCRequest thay vì SQLBatch (tránh xuất hiện ở SQL:BatchStarting trên Profiler).
+    """
     if not query or not query.strip():
         return {"success": False, "error": "query is required"}
 
-    conn_str = _build_connection_string(parsed)
+    conn = _open_connection(parsed, timeout=30)
     started = time.perf_counter()
 
     try:
-        with pyodbc.connect(conn_str, timeout=30) as conn:
+        with conn:
             conn.autocommit = True
             cursor = conn.cursor()
             if params:
                 cursor.execute(query, *params)
             else:
-                cursor.execute(query)
+                cursor.execute(_RPC_EXEC_SQL, query)
 
             result_sets: list[dict[str, Any]] = []
             messages: list[str] = []
@@ -280,8 +305,6 @@ def check_sql_batches(
     - finally: SET PARSEONLY OFF + close conn (stateless như thiết kế cũ).
     - Gom hết errors[] kèm line_start (giữ nguyên contract response).
     """
-    import pyodbc
-
     base: dict[str, Any] = {
         "database": parsed.get("database", ""),
         "server": parsed.get("server", ""),
@@ -299,8 +322,7 @@ def check_sql_batches(
         }
 
     try:
-        conn_str = _build_connection_string(parsed)
-        conn = pyodbc.connect(conn_str, timeout=30)
+        conn = _open_connection(parsed, timeout=30)
         conn.autocommit = True
     except Exception as exc:
         return {

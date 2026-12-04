@@ -1288,7 +1288,7 @@ async def search_files_tool(
         str,
         Field(
             default="content",
-            description="'content' (mặc định, grep như cũ) | 'definition' (tìm nơi ĐỊNH NGHĨA symbol JS — trả definitions[], definition_found, usage_hint) | 'references' (list usage file:line của symbol — usages[] + definitions[] phân loại, dùng khi rename/refactor) | 'files_only' (chỉ list candidate path, không đọc nội dung — xác định phạm vi trước khi grep).",
+            description="'content' (mặc định, grep như cũ) | 'definition' (tìm nơi ĐỊNH NGHĨA symbol JS — trả definitions[], definition_found, usage_hint) | 'references' (list usage file:line của symbol — usages[] + definitions[] phân loại, dùng khi rename/refactor) | 'files_only' (chỉ list candidate path, không đọc nội dung — xác định phạm vi trước khi grep) | 'pages' (tra cứu link .aspx & tên menu/controller theo tên truyền vào pattern — tự phân biệt SP30+ đọc PageMetadata.xml/Metadata/Page*.xml, SP<30 đọc Main/*.aspx).",
         ),
     ] = "content",
     symbol: Annotated[
@@ -1330,6 +1330,7 @@ async def search_files_tool(
     - root nhận path BẤT KỲ: abs folder, abs file (search đúng file đó), hoặc relative — MCP tự resolve qua sticky project context.
     - mode='definition' + symbol: trả lời "symbol X có được định nghĩa ở đâu / có tồn tại không" (definitions[] + definition_found + usage_hint) thay vì list hàng trăm dòng usage. definition_found=false + truncated → KHÔNG kết luận chưa định nghĩa, hẹp root/include_glob.
     - mode='files_only': list candidate path sau glob + priority sort, không mở file nào.
+    - mode='pages' + pattern: tra cứu trang/menu theo tên (có dấu hoặc không dấu), mã trang hoặc controller — tự phân biệt SP30+ (App_Data/PageMetadata.xml + Metadata/Page*.xml) và SP<30 (Main/*.aspx), trả pages[] gồm aspx, link (Main/<id>.aspx), v, e, controller, source xếp theo độ khớp.
     - Lưu ý DX: Root rộng dễ truncated — ưu tiên Filter/, ClientScript/, hoặc glob tên controller; tool đã ưu tiên filename match.
     - Quét UNC root rộng: tool tự dừng sau time_budget_seconds và trả kết quả partial (timed_out=true) — hẹp root/include_glob rồi gọi lại.
     - MULTI-PROJECT: Làm 2 project xen kẽ → truyền abs path hoặc reference_file để pin project; sticky context theo call abs gần nhất (response kèm project_root/resolved_via + warnings khi context vừa đổi project).
